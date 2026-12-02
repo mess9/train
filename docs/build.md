@@ -1,0 +1,31 @@
+# Сборка, тесты, деплой
+
+## Локально
+
+- **Docker запущен**: без него не стартуют `:server:test` и `quarkusDev` (Postgres из Dev
+  Services). Если демона нет, запусти `Start-Process "C:\Program Files\Docker\Docker\Docker Desktop.exe"`
+  и дождись, пока ответит `docker info`.
+- Тесты: `./gradlew :core:jvmTest :client:jvmTest :cli:test`, сервер — `:server:test --tests …`,
+  приложение — `:app:compileKotlinWasmJs :app:compileAndroidMain`. Итог смотри по `BUILD`/`^e:` или по XML в
+  `*/build/test-results`: с `-q` вывод пустой и при успехе, и когда тесты не запускались.
+- Общий код `app` собирай под оба таргета: JVM ловит то, что wasm пропускает. Пример —
+  `var paused` с `private set` рядом с `fun setPaused(…)`: «Platform declaration clash» только в
+  `compileAndroidMain`.
+- Сборка Android-модуля, APK и AGP — в `docs/android.md`.
+
+## Jenkins
+
+- Пуш в `main` = деплой: вебхук Gitea → Jenkins.
+- **В Jenkins только core, client, cli** — внутри `docker build --target test`. `server:test`
+  там не идёт (нужен Docker в Docker): серверные тесты гоняй локально перед пушем. Коммит без
+  файлов из `COPY` в `Dockerfile` (доки, `docs/`) берёт сборку и тесты из кэша слоёв.
+  Исключение — `.claude/skills/gym/SKILL.md`: он включён через `.dockerignore` и копируется только
+  в стадию `test`, потому что CLI-тест проверяет JSON-пример плана из skill. Правка примера
+  должна перезапускать этот тест и в Docker.
+- У `app` Android-таргет (`com.android.kotlin.multiplatform.library`), а в Docker-сборке SDK нет, и
+  это нормально: AGP настраивает модуль без SDK, падает только Android-задача. Серверу и
+  `server:appDist` нужен лишь wasm.
+- Jenkins упал на `FROM eclipse-temurin` («failed to fetch anonymous token … network is
+  unreachable», IPv6-адрес `auth.docker.io`) — это сеть хоста, а не код. Повторяй через «Build
+  with Parameters» с `APK`: `changeset` берёт только коммиты с прошлой сборки, даже упавшей, и
+  без галки повтор задеплоит сервер, а APK пропустит.
