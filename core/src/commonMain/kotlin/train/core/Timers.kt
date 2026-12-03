@@ -1,12 +1,14 @@
 package train.core
 
+import kotlinx.serialization.Serializable
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 /**
  * Полоска отдыха внизу экрана тренировки. `until == null` — открытый отдых: в плане его нет,
- * идёт счёт вверх от [since].
+ * идёт счёт вверх от [since]. Хранится на устройстве: переживает перезапуск приложения.
  */
+@Serializable
 data class RestTimer(val since: Instant, val until: Instant?, val total: Int, val label: String) {
     /** ±15 с: вперёд — от «сейчас», если отдых уже вышел. */
     fun shift(sec: Int, now: Instant): RestTimer {
@@ -75,7 +77,8 @@ private fun presetSeconds(p: String): Int? {
     return p.takeIf { it.length <= 4 && it.all(Char::isDigit) }?.toInt()
 }
 
-/** Таймер и секундомер из шапки тренировки: живут в памяти, пока открыто приложение. */
+/** Таймер и секундомер из шапки тренировки. Хранятся на устройстве: переживают перезапуск. */
+@Serializable
 data class Tools(
     val tab: Int = 0,
     val timerDur: Int = 90,

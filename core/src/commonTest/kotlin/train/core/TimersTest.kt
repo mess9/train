@@ -97,4 +97,31 @@ class TimersTest {
         val open = RestTimer(T0, null, 0, "")
         assertEquals(open, open.shift(15, T0))
     }
+
+    @Test
+    fun timersSurviveRestart() {
+        // Обновление APK посреди отдыха: полоска и таймеры читаются с диска, истёкший отдых — нет
+        val store = object : Storage {
+            val m = mutableMapOf<String, String>()
+            override fun read(key: String) = m[key]
+            override fun write(key: String, value: String) { m[key] = value }
+            override fun remove(key: String) { m.remove(key) }
+        }
+        val rest = RestTimer(T0, T0 + 90.seconds, 90, "Отдых по плану · 90 с")
+        store.saveRest(rest)
+        assertEquals(rest, store.loadRest(T0 + 30.seconds))
+        assertNull(store.loadRest(T0 + 90.seconds))
+        val open = RestTimer(T0, null, 0, "Отдых между упражнениями")
+        store.saveRest(open)
+        assertEquals(open, store.loadRest(T0 + 600.seconds))
+        store.saveRest(null)
+        assertNull(store.loadRest(T0))
+
+        assertEquals(Tools(), store.loadTools())
+        val tools = Tools().timerToggle(T0).stopwatchToggle(T0)
+        store.saveTools(tools)
+        assertEquals(tools, store.loadTools())
+        store.write(TOOLS_KEY, "{битый")
+        assertEquals(Tools(), store.loadTools())
+    }
 }

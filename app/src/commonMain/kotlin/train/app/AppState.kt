@@ -48,6 +48,10 @@ import train.core.bodyweightFor
 import train.core.withCompletedWorkout
 import train.core.withPending
 import train.core.Tools
+import train.core.loadRest
+import train.core.loadTools
+import train.core.saveRest
+import train.core.saveTools
 import train.core.Session
 import train.core.SetFact
 import train.core.SyncRecord
@@ -194,8 +198,24 @@ class AppState(private val scope: CoroutineScope) {
     var serverInfo by mutableStateOf<ServerInfo?>(null)
         private set
 
-    var rest by mutableStateOf<RestTimer?>(null)
-    var tools by mutableStateOf(Tools())
+    // Отдых и таймеры пишутся на диск при каждой смене: обновление APK или выгрузка приложения
+    // системой посреди отдыха не сбрасывают полоску и сигнал. Отдых — только у идущей тренировки.
+    private var restState by mutableStateOf(if (session?.active != null) storage.loadRest(Clock.System.now()) else null)
+    var rest: RestTimer?
+        get() = restState
+        set(v) {
+            if (v == restState) return
+            restState = v
+            runCatching { storage.saveRest(v) }
+        }
+    private var toolsState by mutableStateOf(storage.loadTools())
+    var tools: Tools
+        get() = toolsState
+        set(v) {
+            if (v == toolsState) return
+            toolsState = v
+            runCatching { storage.saveTools(v) }
+        }
 
     /** Подход, отмеченный последним: (упражнение раскладки, номер). Держит строку в свёрнутой карточке. */
     var justRated by mutableStateOf<Pair<Uuid, Int>?>(null)
