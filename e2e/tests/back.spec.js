@@ -81,7 +81,7 @@ test('назад: меню, инструменты, правка подхода,
   const headers = { 'X-Api-Key': data.key };
   await phone.tap(phone.button(/^E2E системная назад/)); await phone.press('Начать тренировку');
   const menu = phone.button('Меню: Жим для назад');
-  await phone.tap(menu); await phone.press('Упражнение и прогресс');
+  await phone.tap(page.getByRole('button', { name: 'Упражнение и прогресс: Жим для назад', exact: true }).first());
   await phone.see('Выполненных подходов ещё нет'); await back(page); await expect(menu).toBeVisible();
   await phone.tap(menu); await phone.see('Заменить упражнение'); await back(page);
   await expect(phone.button('Заменить упражнение')).toHaveCount(0); await expect(menu).toBeVisible();

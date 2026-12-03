@@ -150,10 +150,6 @@ test('упражнение: рекорд, плато, 100 точек, месяц
   await phone.see('Плато 3 тренировки');
   await c.back();
   await expect.poll(async () => Math.abs((await menu.boundingBox()).y - before.y)).toBeLessThan(2);
-  await phone.tap(menu);
-  await phone.press('Упражнение и прогресс');
-  await phone.see('Плато 3 тренировки');
-  await c.back();
   await phone.rate(bench.nameRu, 'Норм');
   await phone.tap(phone.button('Завершить').first());
   await phone.press('Завершить'); // Подтверждение пропущенной разминки.

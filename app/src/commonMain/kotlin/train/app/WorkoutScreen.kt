@@ -833,9 +833,12 @@ private fun ReorderBar(modifier: Modifier, onCancel: () -> Unit, onKeep: () -> U
 }
 
 @Composable
-private fun MenuItem(label: String, color: Color = C.Text, onClick: () -> Unit) {
+private fun MenuItem(label: String, color: Color = C.Text, icon: Icon? = null, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().tap(onClick)) {
-        Txt(label, ts(weight = FontWeight.Medium, color = color), Modifier.padding(horizontal = 4.dp, vertical = 13.dp))
+        Row(Modifier.padding(horizontal = 4.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (icon != null) Ico(icon, 20.dp, if (color == C.Text) C.Muted else color)
+            Txt(label, ts(weight = FontWeight.Medium, color = color))
+        }
         Box(Modifier.fillMaxWidth().height(1.dp).background(C.Field))
     }
 }
@@ -873,20 +876,15 @@ private fun MenuSheet(
     }
     Column {
         if (complete || expanded) {
-            MenuItem(if (expanded) "Свернуть подходы" else "Открыть подходы — изменить") {
+            MenuItem(if (expanded) "Свернуть подходы" else "Открыть подходы — изменить", icon = if (expanded) Icon.Up else Icon.Down) {
                 onExpand(!expanded)
                 onClose(null)
             }
         }
-        MenuItem(if (item.liked) "Убрать сердечко" else "Очень понравилось", onClick = ::toggleLike)
-        MenuItem(if (item.disliked) "Убрать дизлайк" else "Не понравилось", onClick = ::toggleDislike)
-        MenuItem(if (item.comment == null) "Заметка к упражнению…" else "Изменить заметку…") { onClose(WSheet.Comment(b.id, item.id)) }
-        MenuItem("Упражнение и прогресс") {
-            onClose(null)
-            app.go(Screen.Exercise(item.exerciseId))
-        }
-        MenuItem("Заменить упражнение") { onClose(WSheet.Add(b.id, item.id)) }
-        MenuItem("Добавить подход") {
+        // Сердечко и дизлайк — только в шапке, экран упражнения — по картинке в карточке
+        MenuItem(if (item.comment == null) "Заметка к упражнению…" else "Изменить заметку…", icon = Icon.Note) { onClose(WSheet.Comment(b.id, item.id)) }
+        MenuItem("Заменить упражнение", icon = Icon.Swap) { onClose(WSheet.Add(b.id, item.id)) }
+        MenuItem("Добавить подход", icon = Icon.Plus) {
             app.act { addSet(b.id, item.id) }
             onExpand(true)
             onClose(null)
@@ -894,21 +892,21 @@ private fun MenuSheet(
         // Один пункт на любой подход: два («убрать невыполненный» и «удалить выполненный…») путали —
         // лишний сделанный подход искали в первом и не находили
         if (rows.isNotEmpty()) {
-            MenuItem("Удалить подход…") { onClose(WSheet.RemoveSet(b.id, item.id)) }
+            MenuItem("Удалить подход…", icon = Icon.Minus) { onClose(WSheet.RemoveSet(b.id, item.id)) }
         }
         when (item.recordType) {
-            RecordType.REPS -> MenuItem("Записывать временем вместо повторов") {
+            RecordType.REPS -> MenuItem("Записывать временем вместо повторов", icon = Icon.Clock) {
                 app.act { setRecordType(b.id, item.id, RecordType.TIME) }
                 onClose(null)
             }
-            RecordType.TIME -> MenuItem("Записывать повторами вместо времени") {
+            RecordType.TIME -> MenuItem("Записывать повторами вместо времени", icon = Icon.Layers) {
                 app.act { setRecordType(b.id, item.id, RecordType.REPS) }
                 onClose(null)
             }
             else -> {}
         }
-        MenuItem("Изменить порядок", onClick = onReorder)
-        MenuItem("Убрать из тренировки", C.Danger) {
+        MenuItem("Изменить порядок", icon = Icon.Reorder, onClick = onReorder)
+        MenuItem("Убрать из тренировки", C.Danger, Icon.Trash) {
             app.act { removeItem(b.id, item.id) }
             onClose(null)
         }
