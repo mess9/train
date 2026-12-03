@@ -310,11 +310,12 @@ private fun ExerciseCard(app: AppState, item: ItemComparison, tint: Tint) {
                     DoneSetLine(
                         sc.setNo, if (sc.status == SetStatus.ADDED) "доп" else null, f.recordType,
                         SetValues(f.weight, f.reps, f.extraWeight, f.seconds), f.rating, Modifier.padding(horizontal = 8.dp), done = false,
+                        implements = ex?.implements ?: 1,
                     )
                 } else {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         SetNo(sc.setNo, null, C.Faint)
-                        Txt("пропущен · план ${target(type, sc.target)}", ts(13.sp, C.Faint), Modifier.weight(1f))
+                        Txt("пропущен · план ${target(type, sc.target, ex?.implements ?: 1)}", ts(13.sp, C.Faint), Modifier.weight(1f))
                         Ico(Icon.Skip, 14.dp, C.Faint)
                         Box(Modifier.width(6.dp))
                     }

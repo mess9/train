@@ -126,8 +126,8 @@ private fun Chip(icon: Icon, text: String, color: Color, fill: Boolean = false) 
 }
 
 /** Подходы упражнения одной строкой: «80×10 · 80×8 · 75×8». */
-fun factLine(item: ItemComparison, fallback: RecordType): String =
-    item.sets.mapNotNull { it.fact }.joinToString(" · ") { f -> short(f.recordType, SetValues(f.weight, f.reps, f.extraWeight, f.seconds)) }
+fun factLine(item: ItemComparison, fallback: RecordType, implements: Int = 1): String =
+    item.sets.mapNotNull { it.fact }.joinToString(" · ") { f -> short(f.recordType, SetValues(f.weight, f.reps, f.extraWeight, f.seconds), implements) }
         .ifEmpty { if (item.sets.isEmpty()) "без подходов" else "не сделано" }
 
 /** Сравнение на телефоне — как `/compare` на сервере, пока тренировка не ушла. */
@@ -235,12 +235,13 @@ private fun WorkoutRecords(app: AppState, c: Comparison) {
             }
             sets.forEach { (item, fact, old) ->
                 val name = app.exercise(old.exerciseId)?.nameRu ?: item.name ?: "Упражнение"
+                val implements = app.exercise(old.exerciseId)?.implements ?: 1
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RecordCup("Рекорд: $name")
                     Column {
-                        Txt("$name — ${short(fact.recordType, SetValues(fact.weight, fact.reps, fact.extraWeight, fact.seconds))}", ts(14.sp, C.Record, FontWeight.SemiBold))
+                        Txt("$name — ${short(fact.recordType, SetValues(fact.weight, fact.reps, fact.extraWeight, fact.seconds), implements)}", ts(14.sp, C.Record, FontWeight.SemiBold))
                         val before = old.set
-                        Txt("Было ${short(before.recordType, SetValues(before.weight, before.reps, before.extraWeight, before.seconds))} · ${old.date.dayMonth()}", T.small)
+                        Txt("Было ${short(before.recordType, SetValues(before.weight, before.reps, before.extraWeight, before.seconds), implements)} · ${old.date.dayMonth()}", T.small)
                     }
                 }
             }
@@ -260,7 +261,7 @@ private fun FinishItem(app: AppState, item: ItemComparison, tint: Tint, onLike: 
                 Txt(item.name ?: ex?.nameRu ?: "Упражнение", ts(14.sp, if (grey) C.Muted else C.Text, FontWeight.SemiBold), Modifier.exerciseLink(app, item.exerciseId, item.name ?: ex?.nameRu), maxLines = 2)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     Ico(out.icon(), 13.dp, out.color())
-                    Txt(factLine(item, ex?.recordType ?: RecordType.WEIGHT_REPS), ts(12.sp, C.Muted), Modifier.weight(1f, fill = false), maxLines = 1)
+                    Txt(factLine(item, ex?.recordType ?: RecordType.WEIGHT_REPS, ex?.implements ?: 1), ts(12.sp, C.Muted), Modifier.weight(1f, fill = false), maxLines = 1)
                     item.sets.mapNotNull { it.fact }.forEach { RateDot(it.rating, 7.dp) }
                 }
             }

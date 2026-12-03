@@ -485,7 +485,8 @@ private fun ExerciseCard(
             .distinctBy { it.setNo }.sortedBy { it.setNo }
     }
     val replacedName = item.replacedFrom?.let { app.exercise(it)?.nameRu }
-    val meta = if (complete) rows.mapNotNull { it.fact }.joinToString(" · ") { short(it.recordType, it.values) } else itemMeta(item, replacedName)
+    val implements = ex?.implements ?: 1
+    val meta = if (complete) rows.mapNotNull { it.fact }.joinToString(" · ") { short(it.recordType, it.values, implements) } else itemMeta(item, replacedName, implements)
     val record = complete && rows.any { it.fact?.id in recordIds }
     val description = "${ex?.nameRu ?: "Упражнение"}: $meta" + if (record) " · рекорд" else ""
     Surface(Modifier.fillMaxWidth(), if (grey) C.DoneCard else tint.card, if (grey) C.DoneLine else tint.line, 14.dp) {
@@ -538,6 +539,7 @@ private fun ExerciseCard(
                                 Modifier.clip(RoundedCornerShape(10.dp)).tap { onEdit(key) },
                                 prev = short(item.recordType, row.last(s.previous)?.values),
                                 record = row.fact?.id in recordIds,
+                                implements = implements,
                                 recordFresh = row.fact?.doneAt?.let { now - it in 0.seconds..2.seconds } == true,
                             )
                         } else {
@@ -595,6 +597,7 @@ private fun SetLine(
     val v = row.values(previous)
     val shape = RoundedCornerShape(10.dp)
     val type = row.fact?.recordType ?: item.recordType
+    val kg = kgUnit(app.exercise(item.exerciseId)?.implements ?: 1)
     fun edit(change: SetValues.() -> SetValues) = app.act { edit(block.id, item.id, row.setNo, v.change()) }
     Row(
         Modifier.fillMaxWidth().clip(shape).then(if (next) Modifier.background(C.NextBg).border(1.dp, C.NextLine, shape) else Modifier).padding(horizontal = 4.dp, vertical = 3.dp),
@@ -607,7 +610,7 @@ private fun SetLine(
         val key = rowKey(item, row.setNo)
         when (type) {
             RecordType.WEIGHT_REPS -> {
-                ValueField("$key-w", v.weight, true, "кг") { x -> edit { copy(weight = x) } }
+                ValueField("$key-w", v.weight, true, kg) { x -> edit { copy(weight = x) } }
                 ValueField("$key-r", v.reps?.toDouble(), false, "повт") { x -> edit { copy(reps = x?.toInt()) } }
             }
             RecordType.REPS -> {
@@ -616,7 +619,7 @@ private fun SetLine(
             }
             RecordType.TIME -> SecondsField("$key-s", v.seconds) { x -> edit { copy(seconds = x) } }
             RecordType.WEIGHT_TIME -> {
-                ValueField("$key-w", v.weight, true, "кг") { x -> edit { copy(weight = x) } }
+                ValueField("$key-w", v.weight, true, kg) { x -> edit { copy(weight = x) } }
                 SecondsField("$key-s", v.seconds) { x -> edit { copy(seconds = x) } }
             }
         }
@@ -944,7 +947,7 @@ private fun RemoveSetSheet(app: AppState, b: LayoutBlock, item: LayoutItem, rows
             val f = row.fact?.takeIf { row.done }
             val label = listOfNotNull(
                 "Подход ${row.setNo}",
-                if (f != null) short(f.recordType, f.values) else "не сделан",
+                if (f != null) short(f.recordType, f.values, ex?.implements ?: 1) else "не сделан",
                 f?.rating?.label(),
                 f?.doneAt?.clock(),
                 "лишний".takeIf { row.target == null },
@@ -1011,7 +1014,7 @@ private fun AddSheet(app: AppState, title: String, onPick: (Exercise, List<SetFa
                     Txt(ex.nameRu, T.strong, maxLines = 1)
                     val day = prev.firstNotNullOfOrNull { it.doneAt }
                     if (day != null) {
-                        Txt("${day.date().dayMonth()} · ${prev.take(4).joinToString(", ") { short(it.recordType, it.values) }}", T.meta, maxLines = 1)
+                        Txt("${day.date().dayMonth()} · ${prev.take(4).joinToString(", ") { short(it.recordType, it.values, ex.implements) }}", T.meta, maxLines = 1)
                     }
                 }
             }

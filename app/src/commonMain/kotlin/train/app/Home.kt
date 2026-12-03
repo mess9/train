@@ -364,7 +364,7 @@ fun PlanView(app: AppState, id: Uuid) {
                         Thumb(app, ex, tints[i], 40.dp, Modifier.exerciseLink(app, item.exerciseId, ex?.nameRu))
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Txt(ex?.nameRu ?: "Упражнение не в справочнике", T.strong, Modifier.exerciseLink(app, item.exerciseId, ex?.nameRu))
-                            Txt(planTarget(b, item, if (circuit) passes else 1), T.meta)
+                            Txt(planTarget(b, item, if (circuit) passes else 1, ex?.implements ?: 1), T.meta)
                             item.note?.let { Txt(it, T.small) }
                         }
                     }

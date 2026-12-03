@@ -101,10 +101,19 @@ fun blockTitle(role: BlockRole, title: String?, index: Int): String = title ?: w
 fun secs(s: Int): String = if (s < 60) "$s с" else TimeInput.clock(s)
 
 /**
- * Цель подхода: «14 кг × 10–12», «+5 кг × 15 повт», «15 повт», «45 с», «1:30»; без цели — «без плана».
- * Везде сначала вес, потом повторы или время — как поля в строке подхода.
+ * Сколько снарядов перед весом: у двух гантелей «2×», у одной — пусто. Вес в подходе — одного
+ * снаряда, так что «2×15» — две гантели по 15 кг.
  */
-fun target(type: RecordType, s: TargetSet?): String {
+fun times(implements: Int): String = if (implements > 1) "$implements×" else ""
+
+/** Подпись под весом в строке подхода: «кг», у двух гантелей «кг ×2» — читается «15 кг ×2». */
+fun kgUnit(implements: Int): String = if (implements > 1) "кг ×$implements" else "кг"
+
+/**
+ * Цель подхода: «14 кг × 10–12», «2×14 кг × 10–12», «+5 кг × 15 повт», «15 повт», «45 с», «1:30»;
+ * без цели — «без плана». Везде сначала вес, потом повторы или время — как поля в строке подхода.
+ */
+fun target(type: RecordType, s: TargetSet?, implements: Int = 1): String {
     if (s == null) return "без плана"
     val reps = when {
         s.repsMin == null && s.repsMax == null -> null
@@ -112,7 +121,7 @@ fun target(type: RecordType, s: TargetSet?): String {
         else -> "${s.repsMin}–${s.repsMax}"
     }
     val parts = buildList {
-        if (type.usesWeight) s.weight?.let { add("${num(it)} кг") }
+        if (type.usesWeight) s.weight?.let { add("${times(implements)}${num(it)} кг") }
         if (type.usesExtraWeight) s.extraWeight?.let { add("+${num(it)} кг") }
         if (type.usesReps && reps != null) add(if (type.usesWeight) reps else "$reps повт")
         if (type.usesSeconds && s.seconds != null) add(secs(s.seconds!!))
@@ -124,10 +133,10 @@ fun target(type: RecordType, s: TargetSet?): String {
  * Строка плана под названием упражнения в тренировке: «14 кг × 10–12 · отдых 20 с». Одна строка
  * в компактной карточке — без слова «План».
  */
-fun itemMeta(item: LayoutItem, replacedName: String?): String {
+fun itemMeta(item: LayoutItem, replacedName: String?, implements: Int = 1): String {
     if (item.added) return "Добавлено, не из плана"
     if (item.replacedFrom != null) return "Замена «${replacedName ?: "?"}»"
-    val targets = item.sets.map { target(item.recordType, it) }.distinct()
+    val targets = item.sets.map { target(item.recordType, it, implements) }.distinct()
     var t = when (targets.size) {
         0 -> "без плана"
         1 -> targets[0]
@@ -139,27 +148,25 @@ fun itemMeta(item: LayoutItem, replacedName: String?): String {
 }
 
 /** Цель упражнения в экране плана: «3 × 14 кг × 10–12 · на сторону». В круге подходов не пишем. */
-fun planTarget(block: LayoutBlock, item: LayoutItem, passes: Int): String {
-    val targets = item.sets.map { target(item.recordType, it) }.distinct()
-    val t = if (targets.size > 1) "пирамида" else target(item.recordType, item.sets.firstOrNull())
+fun planTarget(block: LayoutBlock, item: LayoutItem, passes: Int, implements: Int = 1): String {
+    val targets = item.sets.map { target(item.recordType, it, implements) }.distinct()
+    val t = if (targets.size > 1) "пирамида" else target(item.recordType, item.sets.firstOrNull(), implements)
     return (if (passes > 1 || item.sets.isEmpty()) "" else "${item.sets.size} × ") + t + (if (item.perSide) " · на сторону" else "")
 }
 
-/** Коротко: «14×12», «+5×15», «15 повт», «45 с»; нет значений — «—». */
-fun short(type: RecordType, v: SetValues?): String {
+/**
+ * Коротко: «14×12», у двух гантелей «2×14×12», «+5×15», «15 повт», «45 с»; нет значений — «—».
+ * `implements` не передают в узкую колонку «было»: там снаряды видны по подписи поля рядом.
+ */
+fun short(type: RecordType, v: SetValues?, implements: Int = 1): String {
     if (v == null) return "—"
+    val n = times(implements)
     return when (type) {
-        RecordType.WEIGHT_REPS -> v.weight?.let { w -> v.reps?.let { "${num(w)}×$it" } } ?: v.reps?.let { "$it повт" } ?: "—"
+        RecordType.WEIGHT_REPS -> v.weight?.let { w -> v.reps?.let { "$n${num(w)}×$it" } } ?: v.reps?.let { "$it повт" } ?: "—"
         RecordType.REPS -> v.reps?.let { r -> v.extraWeight?.let { "+${num(it)}×$r" } ?: "$r повт" } ?: "—"
         RecordType.TIME -> v.seconds?.let(::secs) ?: "—"
-        RecordType.WEIGHT_TIME -> v.weight?.let { w -> v.seconds?.let { "${num(w)}×${secs(it)}" } } ?: v.seconds?.let(::secs) ?: "—"
+        RecordType.WEIGHT_TIME -> v.weight?.let { w -> v.seconds?.let { "$n${num(w)}×${secs(it)}" } } ?: v.seconds?.let(::secs) ?: "—"
     }
-}
-
-/** «10 кг × 12» — для «Последний раз». */
-fun SetFact.pretty(): String = when (recordType) {
-    RecordType.WEIGHT_REPS -> listOfNotNull(weight?.let { "${num(it)} кг" }, reps?.toString()).joinToString(" × ")
-    else -> short(recordType, values)
 }
 
 /** Мышцы в датасете названы по-английски; незнакомое название показываем как есть. */

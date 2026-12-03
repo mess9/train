@@ -109,11 +109,8 @@ fun ExerciseScreen(app: AppState, exerciseId: Uuid) {
     }
 }
 
-private fun DoneSet.exerciseText(ex: Exercise?): String {
-    val implements = if (ex != null && ex.implements > 1 && weight != null &&
-        recordType in listOf(RecordType.WEIGHT_REPS, RecordType.WEIGHT_TIME)) "${ex.implements}×" else ""
-    return implements + short(recordType, SetValues(weight, reps, extraWeight, seconds)) + if (perSide) " на сторону" else ""
-}
+private fun DoneSet.exerciseText(ex: Exercise?): String =
+    short(recordType, SetValues(weight, reps, extraWeight, seconds), ex?.implements ?: 1) + if (perSide) " на сторону" else ""
 
 @Composable
 private fun ExerciseHistoryView(app: AppState, ex: Exercise?, history: ExerciseHistory) {

@@ -35,13 +35,13 @@ val NoW = 24.dp
 val PrevW = 32.dp
 
 /** Колонки подхода по типу записи: (значение, единица). Пустое значение — «—». */
-fun cells(type: RecordType, v: SetValues): List<Pair<String, String>> {
+fun cells(type: RecordType, v: SetValues, implements: Int = 1): List<Pair<String, String>> {
     fun n(x: Double?) = x?.let(::num) ?: "—"
     return when (type) {
-        RecordType.WEIGHT_REPS -> listOf(n(v.weight) to "кг", (v.reps?.toString() ?: "—") to "повт")
+        RecordType.WEIGHT_REPS -> listOf(n(v.weight) to kgUnit(implements), (v.reps?.toString() ?: "—") to "повт")
         RecordType.REPS -> listOfNotNull(v.extraWeight?.let { "+" + num(it) to "кг" }, (v.reps?.toString() ?: "—") to "повт")
         RecordType.TIME -> listOf((v.seconds?.let(TimeInput::clock) ?: "—") to "мин")
-        RecordType.WEIGHT_TIME -> listOf(n(v.weight) to "кг", (v.seconds?.let(TimeInput::clock) ?: "—") to "мин")
+        RecordType.WEIGHT_TIME -> listOf(n(v.weight) to kgUnit(implements), (v.seconds?.let(TimeInput::clock) ?: "—") to "мин")
     }
 }
 
@@ -90,11 +90,12 @@ fun DoneSetLine(
     done: Boolean = true,
     record: Boolean = false,
     recordFresh: Boolean = false,
+    implements: Int = 1,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     // Подпись задаётся и после потери рекорда: браузерный мост иначе удерживает старый aria-label
     // от удалённого дочернего кубка. Значения остаются доступны для озвучки всей строки.
-    val description = (if (record) "Рекорд подхода $no" else "Подход $no") + ": " + short(type, values) +
+    val description = (if (record) "Рекорд подхода $no" else "Подход $no") + ": " + short(type, values, implements) +
         (rating?.let { ", ${it.label().lowercase()}" } ?: "")
     Row(
         modifier.semantics { contentDescription = description }.fillMaxWidth().padding(horizontal = 4.dp, vertical = 3.dp),
@@ -103,7 +104,7 @@ fun DoneSetLine(
     ) {
         SetNo(no, sub, if (done) C.Done else C.Text)
         if (prev != null) Txt(prev, ts(11.sp, C.Faint), Modifier.width(PrevW), maxLines = 2)
-        cells(type, values).forEach { (v, u) -> Cell(v, u, done) }
+        cells(type, values, implements).forEach { (v, u) -> Cell(v, u, done) }
         Box(Modifier.weight(1f))
         trailing()
         if (record) Ico(Icon.Trophy, 14.dp, C.Record)
