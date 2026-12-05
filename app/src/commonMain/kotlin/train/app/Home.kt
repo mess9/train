@@ -326,9 +326,11 @@ fun PlanView(app: AppState, id: Uuid) {
         val whenText = if (p.date == today) "Сегодня" else p.date.short()
         Txt("$whenText · план от агента", T.kicker)
         Txt(p.title ?: "Тренировка", T.h1, Modifier.padding(top = 2.dp))
-        p.body.note?.let {
+        p.body.note?.takeIf { it.isNotBlank() }?.let {
             Gap(12.dp)
-            Surface(Modifier.fillMaxWidth(), C.Field, radius = 12.dp) { Txt(it, ts(14.sp, C.Soft), Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) }
+            Surface(Modifier.fillMaxWidth(), C.Field, radius = 12.dp) {
+                NoteText(it, Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp))
+            }
         }
         val layout = remember(p) { p.body.snapshot(app::exercise) }
         val tints = tints(layout.blocks.map { it.role })
@@ -355,9 +357,9 @@ fun PlanView(app: AppState, id: Uuid) {
                         if (gear != null && run == null) Txt("Гантельбилдер", ts(14.sp, C.Lime), Modifier.tap { app.go(Screen.Dumbbells) })
                     }
                     other.forEach { step ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Txt(step.label { app.exercise(it)?.nameRu }, T.meta, Modifier.weight(1f))
-                            Txt(step.setup, ts(14.sp, C.Soft), Modifier.weight(1f))
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Txt(step.label { app.exercise(it)?.nameRu }, T.kicker)
+                            NoteText(step.setup, Modifier.fillMaxWidth().padding(start = 12.dp))
                         }
                     }
                 }

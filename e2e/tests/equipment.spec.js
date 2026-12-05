@@ -7,7 +7,7 @@ test('оборудование видно в плане и офлайн, в тр
   const press = gym('exercise', 'add', '--ru', 'Жим для оборудования', '--type', 'WEIGHT_REPS').id;
   const row = gym('exercise', 'add', '--ru', 'Тяга для оборудования', '--type', 'WEIGHT_REPS').id;
   const body = {
-    note: 'Начни спокойно, затем выставь рабочий вес',
+    note: '## Нагрузка\n**Лёгкий день**: оставь запас.\n\n- Два прохода.\n- Без добивания.',
     equipment: [
       { at: 'Начало', setup: 'гантели 2×10 кг, коврик' },
       { exerciseId: row, setup: 'гантель 1×15 кг' },
@@ -30,6 +30,10 @@ test('оборудование видно в плане и офлайн, в тр
   await phone.press('Назад');
   await phone.tap(phone.button(/^E2E оборудование/));
   await phone.see('Оборудование · 2 смены');
+  await phone.see('Нагрузка');
+  await phone.see('Лёгкий день: оставь запас.');
+  await phone.see('Два прохода.');
+  await expect(page.getByText('## Нагрузка', { exact: true })).toHaveCount(0);
   await phone.see('Тяга для оборудования');
   const labels = ['Начало', 'гантели 2×10 кг, коврик', 'Тяга для оборудования', 'гантель 1×15 кг', 'Круг 2', 'гантели 2×12,5 кг'];
   for (const label of labels) await phone.see(label);
@@ -37,9 +41,10 @@ test('оборудование видно в плане и офлайн, в тр
   for (let i = 0; i < labels.length; i += 2) {
     const left = await page.getByText(labels[i], { exact: true }).first().boundingBox();
     const right = await page.getByText(labels[i + 1], { exact: true }).first().boundingBox();
-    expect(right.x).toBeGreaterThanOrEqual(left.x + left.width);
+    expect(right.x).toBeGreaterThan(left.x);
     expect(right.x + right.width).toBeLessThanOrEqual(375);
-    expect(right.y).toBeCloseTo(left.y, 0);
+    expect(right.y).toBeGreaterThanOrEqual(left.y + left.height);
+    expect(right.width).toBeGreaterThan(250);
     positions.push(left.y);
   }
   expect(positions[0]).toBeLessThan(positions[1]);
