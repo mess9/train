@@ -89,7 +89,7 @@ class GearTest {
         val only125 = listOf(0, 0, 0, 4, 2)
         val p = assertNotNull(GEAR.pack(7.0, only125, listOf(0, 0), listOf(0, 0)))
         assertEquals(7.1, GEAR.weight(p))
-        assertEquals("1,25 металл+1,25 металл+1,25 пластик+1,25 пластик+1,25 пластик+1,25 пластик — 7,1 (~7)", GEAR.packText(p))
+        assertEquals("2× блин 1,25, металл (по 1,25 кг); 4× блин 1,25, пластик (по 1,15 кг) — 7,1 (~7) кг", GEAR.packText(p))
         // Блинов нет: два металлических грифа и бутылки
         val q = assertNotNull(GEAR.pack(6.0, List(5) { 0 }, listOf(0, 2)))
         assertEquals(6.0, roundWeight(GEAR.weight(q)))
@@ -97,7 +97,7 @@ class GearTest {
         assertNull(GEAR.pack(20.0, List(5) { 0 }, listOf(0, 0)))
         // Каждая штука — один раз: из двух бутылок по 1,5 и двух по 1 больше 5 не набрать
         assertNull(GEAR.pack(6.0, List(5) { 0 }, listOf(0, 0)))
-        assertEquals("2× бутылка 1,5 л, 2× бутылка 1 л — 5", GEAR.packText(assertNotNull(GEAR.pack(5.0, List(5) { 0 }, listOf(0, 0)))))
+        assertEquals("2× бутылка 1,5 л, 2× бутылка 1 л — 5 кг", GEAR.packText(assertNotNull(GEAR.pack(5.0, List(5) { 0 }, listOf(0, 0)))))
     }
 
     @Test
@@ -160,9 +160,9 @@ class GearTest {
     }
 
     @Test
-    fun firstChangeDoesNotBuildOnSlowHandleForFree() {
-        // Круг: пара 14, рюкзак 6, пара 9 — два прохода. Блинов на всё сразу нет (две 14 и две 9 —
-        // 42 кг блинов из 32,6). Перебирать — быстрые металлические, рюкзак не трогать
+    fun scheduleCountsRequiredSlowChangesForSymmetricPairs() {
+        // Пара 14 забирает крупные пластиковые блины. Одинаковую пару 9 на свободных металлических
+        // не собрать: переходы 14 → 9 → 14 → 9 требуют пересборки обоих пластиковых грифов.
         val pass = listOf(
             DumbbellNeed(null, "румынская", listOf(14.0, 14.0)),
             DumbbellNeed(null, "подтягивания", load = 6.0),
@@ -170,9 +170,14 @@ class GearTest {
         )
         val plan = GEAR.schedule(pass + pass)
         assertTrue(plan.missing.isEmpty())
-        assertEquals(0, plan.slowChanges, plan.steps.toString())
+        assertEquals(6, plan.slowChanges, plan.steps.toString())
         assertEquals(0, plan.packChanges)
-        assertEquals(6, plan.quickChanges)
+        assertEquals(0, plan.quickChanges)
+        GEAR.moments(pass + pass, plan).filter { it.need.weights.size == 2 }.forEach { moment ->
+            val pair = moment.uses.map { moment.rig[it] }
+            assertEquals(2, pair.size)
+            assertEquals(pair[0], pair[1])
+        }
     }
 
     @Test
@@ -332,7 +337,7 @@ class GearTest {
     fun setupPicksDumbbellThatLeavesLoad() {
         val s = assertNotNull(spare.setup(listOf(3.0), 2.5))
         assertEquals(2.8, spare.weight(s.dumbbells.single().second))
-        assertEquals("1+1, гирька — 2,3 (~2,5)", spare.packText(assertNotNull(s.pack)))
+        assertEquals("2× блин 1, материал не указан (по 1 кг), гирька — 2,3 (~2,5) кг", spare.packText(assertNotNull(s.pack)))
     }
 
     @Test
@@ -342,7 +347,7 @@ class GearTest {
         assertEquals(emptyList(), plan.missing)
         val start = plan.steps.single()
         assertEquals(listOf(2.8), start.changes.map { spare.weight(it.to!!) })
-        assertEquals("1+1, гирька — 2,3 (~2,5)", spare.packText(assertNotNull(start.pack)))
+        assertEquals("2× блин 1, материал не указан (по 1 кг), гирька — 2,3 (~2,5) кг", spare.packText(assertNotNull(start.pack)))
     }
 
     @Test

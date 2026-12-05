@@ -56,6 +56,7 @@ import train.core.assemble
 import train.core.builds
 import train.core.kg
 import train.core.packText
+import train.core.packRemaining
 import train.core.plateName
 import train.core.present
 import train.core.roundWeight
@@ -96,6 +97,7 @@ fun DumbbellScreen(app: AppState) {
     var picked by rememberSaveable { mutableStateOf(preset?.weight) }
     var pair by rememberSaveable { mutableStateOf(preset?.pair ?: false) }
     var load by rememberSaveable { mutableStateOf(preset?.load ?: 0.0) }
+    var onlyLoad by rememberSaveable { mutableStateOf(preset?.weight == null && preset?.load != null) }
     Page {
         BackLink("Назад", app::back)
         Txt("Гантельбилдер", T.h1, Modifier.padding(top = 20.dp, bottom = 12.dp))
@@ -108,55 +110,64 @@ fun DumbbellScreen(app: AppState) {
         val hi = handle.coerceIn(have.indices)
         val h = have[hi]
         val two = pair && gear.handles[h].count >= 2
+        Chips(listOf("Гантели", "Только груз"), if (onlyLoad) 1 else 0) { onlyLoad = it == 1 }
+        Gap(8.dp)
         // Один вид грифа — выбирать нечего; один гриф — пары не будет
-        if (have.size > 1) Chips(have.map { gear.handles[it].name.cap() }, hi) { handle = it }
-        if (gear.handles[h].count >= 2) {
+        if (!onlyLoad && have.size > 1) Chips(have.map { gear.handles[it].name.cap() }, hi) { handle = it }
+        if (!onlyLoad && gear.handles[h].count >= 2) {
             Gap(8.dp)
             Chips(listOf("Гантель", "Пара"), if (two) 1 else 0) { pair = it == 1 }
         }
         // Веса, что собираются на этом грифе: для пары — только те, на которые хватит блинов на обе
-        val ws = remember(gear, h, two) {
-            gear.weights(h).map { it.first }.filter { w -> !two || gear.assemble(listOf(w, w), listOf(h, h)) != null }
+        val ws = remember(gear, h, two, onlyLoad) {
+            if (onlyLoad) emptyList() else gear.weights(h).map { it.first }.filter { w -> !two || gear.assemble(listOf(w, w), listOf(h, h)) != null }
         }
-        if (ws.isEmpty()) {
+        if (!onlyLoad && ws.isEmpty()) {
             Txt("Парой на этом грифе ничего не собрать.", T.meta, Modifier.padding(top = 16.dp))
             return@Page
         }
-        val w = picked?.let { p -> ws.minBy { abs(it - p) } } ?: ws[ws.size / 2]
+        val w = if (onlyLoad) null else picked?.let { p -> ws.minBy { abs(it - p) } } ?: ws[ws.size / 2]
         val i = ws.indexOf(w)
         val pick = { k: Int -> if (k in ws.indices && k != i) { haptic(Haptic.Tick); picked = ws[k] } }
-        val targets = List(if (two) 2 else 1) { w }
+        val targets = if (w == null) emptyList() else List(if (two) 2 else 1) { w }
         val wl = load.takeIf { it > 0 }
         val got = remember(gear, h, w, two, wl) { gear.setup(targets, wl, List(targets.size) { h }) }
         // Сборка из плана — пока выбор тот же, что в плане
         val exact = preset?.dumbbells?.takeIf {
             it.size == targets.size && preset.handle == h && preset.weight == w && (preset.load ?: 0.0) == load
+                && it.all { d -> d.handle == h && roundWeight(gear.weight(d)) == w }
+                && (!two || it.distinct().size == 1)
         }
-        // Пара — всегда два рисунка на своих местах: тяжёлая сверху, совпали — две одинаковые
-        val built = (exact ?: got?.dumbbells?.map { it.second } ?: List(targets.size) { gear.weights(h).first { it.first == w }.second })
+        // Старую неодинаковую предустановку тоже пересчитываем по правилу симметричной пары.
+        val built = (exact ?: got?.dumbbells?.map { it.second }
+            ?: gear.assemble(targets, List(targets.size) { h }).orEmpty().map { it.second })
             .sortedWith(compareByDescending<Dumbbell> { gear.weight(it) }.thenBy { it.side.joinToString() })
         val same = built.distinct().size == 1
+        // Предустановка может отличаться от новой оптимальной сборки: груз берём после показанных блинов.
+        val shownPack = remember(gear, built, wl) { wl?.let { gear.packRemaining(it, built) } }
 
-        Gap(16.dp)
-        built.forEachIndexed { n, d ->
-            key(n) { DumbbellArt(gear, d, Modifier.fillMaxWidth().height(if (two) 110.dp else 150.dp)) }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconBtn(Icon.Minus, { pick(i - 1) }, 52.dp, if (i > 0) C.Text else C.Dash, label = "Легче")
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Txt(kg(w), ts(44.sp, weight = FontWeight.Bold))
-                    Txt(if (two) " кг ×2" else " кг", ts(18.sp, C.Muted, FontWeight.Medium), Modifier.padding(bottom = 8.dp))
-                }
+        if (w != null) {
+            Gap(16.dp)
+            built.forEachIndexed { n, d ->
+                key(n) { DumbbellArt(gear, d, Modifier.fillMaxWidth().height(if (two) 110.dp else 150.dp)) }
             }
-            IconBtn(Icon.Plus, { pick(i + 1) }, 52.dp, if (i < ws.lastIndex) C.Text else C.Dash, label = "Тяжелее")
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconBtn(Icon.Minus, { pick(i - 1) }, 52.dp, if (i > 0) C.Text else C.Dash, label = "Легче")
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Txt(kg(w), ts(44.sp, weight = FontWeight.Bold))
+                        Txt(if (two) " кг ×2" else " кг", ts(18.sp, C.Muted, FontWeight.Medium), Modifier.padding(bottom = 8.dp))
+                    }
+                }
+                IconBtn(Icon.Plus, { pick(i + 1) }, 52.dp, if (i < ws.lastIndex) C.Text else C.Dash, label = "Тяжелее")
+            }
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (same) Spec(gear, built[0], null)
+                else built.forEachIndexed { n, d -> Spec(gear, d, if (n == 0) "первая" else "вторая") }
+            }
+            Gap(14.dp)
+            WeightSlider(ws, i) { pick(it) }
         }
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (same) Spec(gear, built[0], null)
-            else built.forEachIndexed { n, d -> Spec(gear, d, if (n == 0) "первая" else "вторая") }
-        }
-        Gap(14.dp)
-        WeightSlider(ws, i) { pick(it) }
 
         Section("Утяжелитель")
         val most = remember(gear) { roundWeight(gear.total()) }
@@ -165,7 +176,7 @@ fun DumbbellScreen(app: AppState) {
             Txt(if (load > 0) "${kg(load)} кг" else "нет", ts(20.sp, weight = FontWeight.SemiBold), Modifier.widthIn(min = 72.dp), align = TextAlign.Center)
             IconBtn(Icon.Plus, { if (load < most) load += 0.5 }, color = if (load < most) C.Text else C.Dash, label = "Утяжелитель тяжелее")
         }
-        if (wl != null) LoadText(gear, got?.pack)
+        if (wl != null) LoadText(gear, shownPack)
 
         Section("Эквип")
         Surface(Modifier.fillMaxWidth()) {

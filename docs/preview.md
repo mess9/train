@@ -68,8 +68,19 @@
   `ConcurrentModificationException`, если карту поменяли уже после того, как запись получена, —
   JVM это прощает. Цикл, пишущий в ту же карту, веди по снимку `map.map { it.key to it.value }`
   (`Gear.pack`). Падение в композиции гасит весь экран. Поэтому расчёты `core`, которые зовёт
-  экран, гоняй и под Wasm: `./gradlew :core:wasmJsBrowserTest --tests 'train.core.GearTest'` —
-  локально идёт.
+  экран, гоняй и под Wasm. По умолчанию браузерные тесты выключены; для разового запуска создай
+  `build/enable-wasm-tests.init.gradle`:
+  ```groovy
+  gradle.projectsEvaluated {
+      gradle.rootProject.project(':core').tasks.named('wasmJsBrowserTest') {
+          enabled = true
+          useKarma { useChromeHeadless() }
+      }
+  }
+  ```
+  Затем `./gradlew :core:wasmJsBrowserTest --tests 'train.core.Gear*' --init-script build/enable-wasm-tests.init.gradle`.
+  Фильтр включает методы, поэтому нужен `*` в конце: без него задача может закончиться успешно
+  с пропуском всех тестов. Проверяй число реально выполненных тестов в `core/build/test-results/wasmJsBrowserTest`.
 - Отладка на телефоне, когда превью не воспроизводит баг: временный `<pre>` поверх экрана из
   `js("…")`, кто пишет состояние — `Snapshot.registerGlobalWriteObserver` + `new Error().stack`.
   Имена функций в стеке есть только с `binaryenArgs.add("-g")` у задач `BinaryenExec` в

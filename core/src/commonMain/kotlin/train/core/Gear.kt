@@ -58,7 +58,7 @@ data class Plate(
 )
 
 /**
- * Вес до 0,5 кг — так он живёт в планах, подходах и сводках; точный — только в гантельбилдере.
+ * Числовой вес до 0,5 кг — в целях, подходах и сводках; в сборках остаются точные вес и состав.
  * Середина — вниз: 14,25 → 14, 14,26 → 14,5.
  */
 fun roundWeight(kg: Double): Double {
@@ -168,10 +168,9 @@ fun Gear.nearest(kg: Double): Pair<Double?, Double?> {
  * Собрать сразу несколько гантелей с весами [targets] (до 0,5) на грифах [slots] (вид каждого —
  * индекс в [handles]) из блинов [free]. Гантели могут быть разными: на один гриф можно повесить все
  * тяжёлые блины. Возвращает сборку для каждого веса по порядку и номер слота, или `null`, если
- * блинов или места не хватает. Из вариантов — при [twins] гантели одного веса на одном виде грифа
- * одинаковые, если блинов хватает (пара из разных блинов сбивает с толку, даже если ближе к цели);
- * потом точнее к цели, меньше блинов, [prefer]. План ([schedule]) одинаковость не ищет: там дороже
- * лишние перестановки.
+ * блинов или места не хватает. Гантели одного целевого веса всегда одинаковые: один вид грифа
+ * и один набор блинов на сторону. Совпадение округлённых весов разных сборок парой не считается.
+ * Из допустимых вариантов — точнее к цели, меньше блинов, [prefer].
  * [accept] отбирает итог по тому, что осталось: блины и свободные грифы каждого вида.
  */
 fun Gear.assemble(
@@ -180,7 +179,6 @@ fun Gear.assemble(
     free: List<Int> = stock,
     prefer: (slot: Int, target: Double) -> Double = { _, _ -> 0.0 },
     accept: (free: List<Int>, freeHandles: List<Int>) -> Boolean = { _, _ -> true },
-    twins: Boolean = true,
 ): List<Pair<Int, Dumbbell>>? {
     if (targets.size > slots.size) return null
     val goal = targets.map { roundWeight(it) }
@@ -196,8 +194,8 @@ fun Gear.assemble(
         val t = order[n]
         floor[n] = floor[n + 1] + (byHandle.values.mapNotNull { m -> m[goal[t]]?.minOf { price(it, t) } }.minOrNull() ?: 0.0)
     }
-    // Можно ли из этого состояния собрать остальное так, чтобы [accept] согласился. Грифы одного
-    // вида взаимозаменяемы, так что состояние — это блины и сколько грифов каждого вида занято
+    // Отсекаем состояния, из которых даже без требования одинаковости не собрать остаток.
+    // Симметрию пары проверяет go; здесь грифы одного вида взаимозаменяемы.
     val memo = HashMap<Triple<Int, List<Int>, List<Int>>, Boolean>()
     fun feasible(n: Int, free: List<Int>, busy: List<Int>): Boolean {
         if (n == order.size) return accept(free, handles.indices.map { handles[it].count - busy[it] })
@@ -216,11 +214,6 @@ fun Gear.assemble(
     var bestCost = Double.MAX_VALUE
     val pick = arrayOfNulls<Pair<Int, Dumbbell>>(goal.size)
     val used = BooleanArray(slots.size)
-    // Непохожая на уже собранную того же веса и грифа — дороже любой разницы в весе внутри 0,5
-    fun odd(n: Int, d: Dumbbell, t: Int) = if (!twins) 0.0 else (0 until n).count { m ->
-        val u = order[m]
-        goal[u] == goal[t] && pick[u]!!.second.let { it.handle == d.handle && it.side != d.side }
-    } * 1.0
     // Ветка идёт дальше, только если из неё есть сборка, — перебор не тонет в тупиках
     fun go(n: Int, free: List<Int>, busy: List<Int>, cost: Double) {
         if (cost + floor[n] >= bestCost) return
@@ -228,19 +221,22 @@ fun Gear.assemble(
             best = pick.map { it!! }; bestCost = cost; return
         }
         val t = order[n]
+        val twin = order.take(n).firstOrNull { goal[it] == goal[t] }?.let { pick[it]!!.second }
         val tried = mutableSetOf<Pair<Int, Double>>()
         for (s in slots.indices) {
             // Одинаковые свободные грифы с одной ценой взаимозаменяемы: пробуем один из них
             if (used[s] || !tried.add(slots[s] to prefer(s, goal[t]))) continue
             val h = slots[s]
+            if (twin != null && h != twin.handle) continue
             for (d in byHandle.getValue(h)[goal[t]].orEmpty()) {
+                if (twin != null && d != twin) continue
                 if (!fits(d, free)) continue
                 val rest = minus(free, d)
                 val next = busy.bump(h)
                 if (!feasible(n + 1, rest, next)) continue
                 used[s] = true
                 pick[t] = s to d
-                go(n + 1, rest, next, cost + price(d, t) + odd(n, d, t) + prefer(s, goal[t]))
+                go(n + 1, rest, next, cost + price(d, t) + prefer(s, goal[t]))
                 used[s] = false
             }
         }
@@ -250,6 +246,17 @@ fun Gear.assemble(
 }
 
 private fun Gear.allSlots() = handles.indices.flatMap { h -> List(handles[h].count) { h } }
+
+/** Слоты подхода: повторяющийся вес берётся только из одинаковых сборок. */
+private fun Gear.matchingSlots(weights: List<Double>, rig: List<Dumbbell?>): List<Int>? {
+    val groups = weights.groupingBy(::roundWeight).eachCount()
+    val selected = groups.mapValues { (w, count) ->
+        rig.indices.filter { s -> rig[s]?.let { roundWeight(weight(it)) } == w }
+            .groupBy { rig[it] }
+            .values.firstOrNull { it.size >= count }?.take(count)?.toMutableList() ?: return null
+    }
+    return weights.map { selected.getValue(roundWeight(it)).removeAt(0) }
+}
 
 private fun List<Int>.bump(i: Int) = mapIndexed { k, n -> if (k == i) n + 1 else n }
 
@@ -264,9 +271,14 @@ fun Gear.setup(targets: List<Double>, load: Double?, slots: List<Int> = allSlots
     if (load == null) return assemble(targets, slots)?.let { Setup(it, null) }
     val withLoad = assemble(targets, slots, accept = { free, hs -> pack(load, free, hs) != null })
     val dumbbells = withLoad ?: return assemble(targets, slots)?.let { Setup(it, null) }
-    val free = dumbbells.fold(stock) { f, (_, d) -> minus(f, d) }
-    val hs = handles.indices.map { h -> handles[h].count - dumbbells.count { it.second.handle == h } }
-    return Setup(dumbbells, pack(load, free, hs))
+    return Setup(dumbbells, packRemaining(load, dumbbells.map { it.second }))
+}
+
+/** Утяжелитель из остатка после именно этих гантелей, в том числе сборок из плана. */
+fun Gear.packRemaining(target: Double, dumbbells: List<Dumbbell>): Pack? {
+    val free = dumbbells.fold(stock, ::minus)
+    val hs = handles.indices.map { h -> handles[h].count - dumbbells.count { it.handle == h } }
+    return pack(target, free, hs)
 }
 
 /**
@@ -297,6 +309,31 @@ fun WorkoutLayout.dumbbellNeeds(implements: (Uuid) -> Int, name: (Uuid) -> Strin
         blocks.map { b -> NeedBlock(b.role, b.title, b.items.filterNot { it.removed }.map { NeedItem(it.id, it.exerciseId, it.sets) }) },
         implements, name,
     )
+
+/** Сборки идущей тренировки: правки, прошлые значения и дополнительные подходы — как в полях UI. */
+fun Session.dumbbellNeeds(implements: (Uuid) -> Int, name: (Uuid) -> String?): List<DumbbellNeed> =
+    passes().flatMapIndexed { bi, bp ->
+        val rows = bp.items.flatMap { bp.rows(it) }.sortedBy { it.setNo }
+        val passes = rows.maxOfOrNull { it.setNo } ?: 0
+        val title = bp.block.title ?: when (bp.block.role) {
+            BlockRole.WARMUP -> "Разминка"
+            BlockRole.COOLDOWN -> "Заминка"
+            else -> "Блок ${bi + 1}"
+        }
+        rows.mapNotNull { row ->
+            val values = row.values(previous)
+            val type = row.fact?.recordType ?: row.item.recordType
+            val weight = values.weight?.takeIf { type.usesWeight && it > 0 }
+            val load = values.extraWeight?.takeIf { type.usesExtraWeight && it > 0 }
+            if (weight == null && load == null) return@mapNotNull null
+            DumbbellNeed(
+                row.item.exerciseId,
+                (name(row.item.exerciseId) ?: title) + if (passes > 1) " · ${row.setNo}-й проход" else "",
+                if (weight == null) emptyList() else List(implements(row.item.exerciseId).coerceAtLeast(1)) { roundWeight(weight) },
+                load?.let(::roundWeight), row.item.id, bi, row.setNo - 1,
+            )
+        }
+    }
 
 private class NeedItem(val id: Uuid, val exerciseId: Uuid, val sets: List<TargetSet>)
 
@@ -340,10 +377,15 @@ private fun Gear.grams(p: Pack): Int =
 /** Точный вес груза, кг. */
 fun Gear.weight(p: Pack): Double = grams(p) / 1000.0
 
-/** «1,25+1,25 металл, металлический гантельный гриф, бутылка 1,5 л — 6,1 (~6)». */
+/** Состав утяжелителя: количество, надпись, материал и фактический вес каждого вида блинов. */
 fun Gear.packText(p: Pack): String {
     val parts = listOfNotNull(
-        p.plates.takeIf { it.any { k -> k > 0 } }?.let { sideText(it) },
+        p.plates.withIndex().filter { it.value > 0 }.sortedByDescending { plates[it.index].weight }
+            .joinToString("; ") { (i, k) ->
+                val plate = plates[i]
+                val material = plate.material?.takeIf { it.isNotBlank() } ?: "материал не указан"
+                "$k× блин ${plate.label}, $material (по ${kg(plate.weight)} кг)"
+            }.ifEmpty { null },
         p.handles.withIndex().filter { it.value > 0 }
             .joinToString(", ") { (i, k) -> (if (k > 1) "$k× " else "") + handles[i].name }.ifEmpty { null },
         p.loose.withIndex().filter { it.value > 0 }
@@ -351,7 +393,7 @@ fun Gear.packText(p: Pack): String {
     )
     val w = weight(p)
     val exact = if (roundWeight(w) == w) kg(w) else "${kg(w)} (~${kg(roundWeight(w))})"
-    return parts.joinToString(", ").ifEmpty { "пусто" } + " — $exact"
+    return parts.joinToString(", ").ifEmpty { "пусто" } + " — $exact кг"
 }
 
 /**
@@ -455,7 +497,7 @@ fun Gear.schedule(needs: List<DumbbellNeed>): GearPlan {
         val have = union.groupingBy { it }.eachCount()
         val next = union + more.flatMap { (w, n) -> List((n - (have[w] ?: 0)).coerceAtLeast(0)) { w } }
         if (next.size == union.size) continue
-        val got = assemble(next, slots, prefer = { s, w -> if (handles[slots[s]].quick) 0.0 else 0.3 / (freq[w] ?: 1) }, twins = false) ?: break
+        val got = assemble(next, slots, prefer = { s, w -> if (handles[slots[s]].quick) 0.0 else 0.3 / (freq[w] ?: 1) }) ?: break
         union = next
         state.fill(null)
         for ((s, d) in got) state[s] = d
@@ -475,7 +517,7 @@ fun Gear.schedule(needs: List<DumbbellNeed>): GearPlan {
             return slots.indices.filter { s -> state[s] == null && (inPack[slots[s]]-- <= 0) }
         }
         fun loss(s: Int) = changeCost(s) + if (rounded(state[s]) in laterWeights || rounded(state[s]) in laterLoads) changeCost(s) else 0.0
-        val packLoss = 0.5 + if (packed != null && roundWeight(weight(packed!!)) in laterLoads) 0.5 else 0.0
+        val packLoss = 0.5 + if (packed != null && roundWeight(weight(packed)) in laterLoads) 0.5 else 0.0
 
         val changes = mutableListOf<Rebuild>()
         var repack = false
@@ -512,7 +554,7 @@ fun Gear.schedule(needs: List<DumbbellNeed>): GearPlan {
                         if (unpack) f else f.mapIndexed { k, n -> n + (packed?.plates?.get(k) ?: 0) },
                         handles.indices.map { h -> hs[h] - kept[h] },
                     ) != null
-                }, twins = false) ?: continue
+                }) ?: continue
                 val cost = clearCost + got.sumOf { (k, _) -> if (state[usable[k]] == null && !early) changeCost(usable[k]) else 0.0 }
                 if (cost < bestCost) {
                     bestCost = cost
@@ -562,12 +604,13 @@ fun Gear.schedule(needs: List<DumbbellNeed>): GearPlan {
             return true
         }
 
-        // Гантели: что уже собрано — каждая гантель одному весу
+        // Пару сохраняем только целиком и с одинаковыми сборками; иначе пересобираем обе.
         val taken = BooleanArray(slots.size)
-        val lacking = need.weights.filter { w ->
-            val s = slots.indices.firstOrNull { !taken[it] && rounded(state[it]) == w }
-            if (s != null) taken[s] = true
-            s == null
+        val lacking = need.weights.groupingBy(::roundWeight).eachCount().flatMap { (w, count) ->
+            val group = List(count) { w }
+            val found = matchingSlots(group, state.toList())
+            found?.forEach { taken[it] = true }
+            if (found == null) group else emptyList()
         }
         val stateBefore = state.copyOf()
         val packedBefore = packed
@@ -610,8 +653,10 @@ fun Gear.schedule(needs: List<DumbbellNeed>): GearPlan {
             }
         }
         val mark = BooleanArray(slots.size)
-        need.weights.forEach { w ->
-            slots.indices.firstOrNull { !mark[it] && rounded(state[it]) == w }?.let { mark[it] = true; used[it] = true }
+        matchingSlots(need.weights, state.toList())?.forEach { mark[it] = true; used[it] = true }
+        // Собранная гантель тоже бывает утяжелителем: после такого подхода её нельзя менять задним числом.
+        need.load?.let { load ->
+            slots.indices.firstOrNull { !mark[it] && rounded(state[it]) == load }?.let { used[it] = true }
         }
     }
     return GearPlan(listOf(GearStep(null, start, startPack != null, startPack)) + steps, quick, slow, packs, missing)
@@ -630,6 +675,13 @@ data class GearMoment(
     val pack: Pack?,
 )
 
+/** Следующий существующий невыполненный подход; удалённая строка уже не ждёт своей сборки. */
+fun List<GearMoment>.nextUnfinished(passes: List<BlockPasses>): Int? = indexOfFirst { m ->
+    val bp = passes.getOrNull(m.need.block) ?: return@indexOfFirst false
+    val item = bp.items.firstOrNull { it.id == m.need.itemId } ?: return@indexOfFirst false
+    bp.rows(item).any { it.setNo == m.need.pass + 1 && !it.done }
+}.takeIf { it >= 0 }
+
 /** Сборки [plan] подход за подходом: [needs] — те же, из которых [plan] посчитан. */
 fun Gear.moments(needs: List<DumbbellNeed>, plan: GearPlan): List<GearMoment> {
     val rig = arrayOfNulls<Dumbbell>(allSlots().size)
@@ -640,10 +692,7 @@ fun Gear.moments(needs: List<DumbbellNeed>, plan: GearPlan): List<GearMoment> {
         val step = plan.steps.firstOrNull { it.need === need }
         step?.changes?.forEach { rig[it.slot] = it.to }
         if (step?.repack == true) pack = step.pack
-        val mark = BooleanArray(rig.size)
-        val uses = need.weights.mapNotNull { w ->
-            rig.indices.firstOrNull { !mark[it] && rig[it]?.let { d -> roundWeight(weight(d)) } == w }?.also { mark[it] = true }
-        }
+        val uses = matchingSlots(need.weights, rig.toList()).orEmpty()
         GearMoment(need, step, rig.toList(), uses, pack)
     }
 }

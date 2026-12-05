@@ -177,7 +177,7 @@ fun WorkoutScreen(app: AppState) {
     val tints = tints(w.layout.blocks.map { it.role })
     // Сборки по ходу тренировки: что на грифах перед следующим неотмеченным подходом
     val gear = app.gear
-    val gearRun = remember(w.layout, gear) { app.gearRun(w.layout) }
+    val gearRun = remember(w.layout, gear, s.sets, s.previous) { app.gearRun(w.layout, s) }
     val nextGear = gearRun?.next(passes)?.let { gearRun.moments[it] }
 
     // В круге отмеченный подход, закрывший проход, держится над следующим недолго — видно, что
@@ -300,7 +300,7 @@ fun WorkoutScreen(app: AppState) {
             if (rest != null) {
                 // Отдых перед подходом, где надо переставить, — на это время и плашка: что снять, что надеть
                 val change = nextGear?.takeIf { it.step != null }
-                if (change != null && gearRun != null) Column(Modifier.fillMaxWidth().background(C.Bar)) {
+                if (change != null) Column(Modifier.fillMaxWidth().background(C.Bar)) {
                     Box(Modifier.fillMaxWidth().height(1.dp).background(C.Border))
                     val b = change.need.block
                     Box(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp)) {

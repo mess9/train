@@ -36,10 +36,12 @@ import train.core.WorkoutLayout
 import train.core.dumbbellNeeds
 import train.core.kg
 import train.core.moments
+import train.core.nextUnfinished
 import train.core.packText
 import train.core.plateName
 import train.core.roundWeight
 import train.core.schedule
+import train.core.Session
 import train.core.weight
 
 // Подсказки сборок в плане и на тренировке (ADR 0017): что собрать в начале и что переставить
@@ -64,11 +66,7 @@ class GearRun(val gear: Gear, val plan: GearPlan, val moments: List<GearMoment>)
     }
 
     /** Подход, что идёт дальше: первый, чей подход в тренировке не отмечен. */
-    fun next(passes: List<BlockPasses>): Int? = moments.indexOfFirst { m ->
-        val bp = passes.getOrNull(m.need.block) ?: return@indexOfFirst false
-        val item = bp.items.firstOrNull { it.id == m.need.itemId } ?: return@indexOfFirst false
-        bp.rows(item).none { it.setNo == m.need.pass + 1 && it.done }
-    }.takeIf { it >= 0 }
+    fun next(passes: List<BlockPasses>): Int? = moments.nextUnfinished(passes)
 
     private fun w(d: Dumbbell) = roundWeight(gear.weight(d))
 
@@ -95,9 +93,10 @@ class GearRun(val gear: Gear, val plan: GearPlan, val moments: List<GearMoment>)
 }
 
 /** Сборки раскладки по эквипу профиля; эквипа нет или гантели не нужны — `null`. */
-fun AppState.gearRun(layout: WorkoutLayout): GearRun? {
+fun AppState.gearRun(layout: WorkoutLayout, current: Session? = null): GearRun? {
     val g = gear ?: return null
-    val needs = layout.dumbbellNeeds({ exercise(it)?.implements ?: 1 }, { exercise(it)?.nameRu })
+    val needs = current?.dumbbellNeeds({ exercise(it)?.implements ?: 1 }, { exercise(it)?.nameRu })
+        ?: layout.dumbbellNeeds({ exercise(it)?.implements ?: 1 }, { exercise(it)?.nameRu })
     if (needs.isEmpty()) return null
     val plan = g.schedule(needs)
     return GearRun(g, plan, g.moments(needs, plan))

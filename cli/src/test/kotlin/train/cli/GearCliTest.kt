@@ -127,6 +127,23 @@ class GearCliTest {
     }
 
     @Test
+    fun setupRejectsDifferentBuildsWithSameRoundedWeight() {
+        val metalOnly = gear.copy(handles = listOf(gear.handles[0].copy(count = 0), gear.handles[1]))
+        val r = run("dumbbell", "setup", "12", "12", "--json") { profileJson(profile.copy(gear = metalOnly)) }
+        assertEquals(0, r.statusCode, r.stderr)
+        val out = TrainJson.decodeFromString(SetupOut.serializer(), r.stdout)
+        assertTrue(out.dumbbells.isEmpty(), r.stdout)
+        assertEquals(listOf(12.0), out.nearest.map { it.weight })
+
+        val valid = run("dumbbell", "setup", "11.5", "11.5") { profileJson(profile.copy(gear = metalOnly)) }
+        assertEquals(0, valid.statusCode, valid.stderr)
+        val lines = valid.stdout.trim().lines()
+        assertEquals(2, lines.size)
+        assertEquals(lines[0], lines[1])
+        assertTrue("11,45 (~11,5)" in lines[0], valid.stdout)
+    }
+
+    @Test
     fun setupImpossibleShowsNearest() {
         val r = run("dumbbell", "setup", "17", "17") { profileJson() }
         assertEquals(0, r.statusCode, r.stderr)
