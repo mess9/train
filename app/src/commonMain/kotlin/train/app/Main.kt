@@ -92,6 +92,7 @@ fun Root() {
                         Screen.Measurements -> Measurements(app)
                         Screen.PhotoCompare -> PhotoCompare(app)
                         Screen.Settings -> Settings(app)
+                        Screen.Dumbbells -> DumbbellScreen(app)
                     } }
                 }
                 if (screen == Screen.Home || screen == Screen.History || screen is Screen.HistoryDetail || screen == Screen.Measurements) {

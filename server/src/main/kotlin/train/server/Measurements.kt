@@ -12,6 +12,7 @@ import train.core.Measurement
 import train.core.MAX_TIMER_PRESETS
 import train.core.MAX_TIMER_PRESET_SEC
 import train.core.Profile
+import train.core.problems
 import train.core.Purged
 import train.core.SyncPut
 import train.core.Trash
@@ -94,8 +95,11 @@ class ProfileResource(private val db: Db, private val user: CurrentUser) {
         if (presets.size > MAX_TIMER_PRESETS || presets.any { it !in 1..MAX_TIMER_PRESET_SEC } || presets != presets.distinct().sorted()) {
             throw badRequest("timerPresets — до $MAX_TIMER_PRESETS разных секунд по возрастанию, от 1 до $MAX_TIMER_PRESET_SEC")
         }
-        db.update("update app_user set profile = cast(? as jsonb) where id = ?", Json.of(Profile.serializer(), body), user.id)
-        return body
+        body.gear?.problems()?.takeIf { it.isNotEmpty() }?.let { throw badRequest("gear: " + it.joinToString("; ")) }
+        // Без gear — набор гантелей прежний: приложение старой версии его не знает и не должно стереть (ADR 0017)
+        val saved = if (body.gear != null) body else body.copy(gear = get().gear)
+        db.update("update app_user set profile = cast(? as jsonb) where id = ?", Json.of(Profile.serializer(), saved), user.id)
+        return saved
     }
 }
 

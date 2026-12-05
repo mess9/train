@@ -115,6 +115,8 @@ fun gym(http: (() -> HttpClient)? = null): Gym = (http?.let(::Gym) ?: Gym()).sub
     Group("measure", "Замеры: вес тела и другие").subcommands(MeasureList(), MeasureAdd()),
     Group("photo", "Фото прогресса").subcommands(PhotoList(), PhotoAdd(), PhotoGet(), PhotoEdit(), PhotoRm(), PhotoRestore()),
     Group("profile", "Профиль: оборудование и заметки для агента").subcommands(ProfileGet(), ProfilePut()),
+    Group("gear", "Набор разборных гантелей: грифы, блины, груз без грифа (ADR 0017)").subcommands(GearGet(), GearPut()),
+    Group("dumbbell", "Расчёт гантелей из набора: веса, сборка, перестановки по плану").subcommands(DumbbellWeights(), DumbbellSetup(), DumbbellPlan()),
     Group("trash", "Корзина").subcommands(TrashList(), TrashPurge()),
     Group("admin", "Ключи API и пользователи").subcommands(
         AdminKey(), AdminKeys(), AdminRevoke(),

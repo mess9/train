@@ -10,6 +10,8 @@ import train.core.ApiError
 import train.core.BODYWEIGHT
 import train.core.Comparison
 import train.core.Exercise
+import train.core.Gear
+import train.core.Handle
 import train.core.HealthRecord
 import train.core.HealthType
 import train.core.HealthUpload
@@ -19,6 +21,7 @@ import train.core.Measurement
 import train.core.Plan
 import train.core.PlanPut
 import train.core.PlanStatus
+import train.core.Plate
 import train.core.Profile
 import train.core.Purged
 import train.core.SetFact
@@ -330,6 +333,14 @@ class ApiTest {
             assertEquals(400, api.spec().body(TrainJson.encodeToString(Profile.serializer(), p.copy(timerPresets = bad))).put("/api/profile").statusCode, "$bad")
         }
         assertEquals(p, api.get<Profile>("/api/profile"))
+
+        // Набор гантелей: профиль без gear (приложение старой версии) его не стирает, кривой — 400
+        val gear = Gear(listOf(Handle("металлический гантельный гриф", 1.55, 112.0, 2, quick = true)), listOf(Plate("1,25", 1.25, 20.0, 4)))
+        api.put<_, Profile>("/api/profile", p.copy(gear = gear))
+        assertEquals(gear, api.put<_, Profile>("/api/profile", p.copy(vibration = false)).gear)
+        assertEquals(p.copy(vibration = false, gear = gear), api.get<Profile>("/api/profile"))
+        val bad = gear.copy(plates = listOf(Plate("1,25", 0.0, 20.0, 4)))
+        assertEquals(400, api.spec().body(TrainJson.encodeToString(Profile.serializer(), p.copy(gear = bad))).put("/api/profile").statusCode)
 
         val bench = api.exercise()
         val plan = api.plan(bench)

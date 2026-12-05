@@ -76,7 +76,10 @@ fun Home(app: AppState) {
         .map { it to planStatus(it.date, it.startedAt, today) }
 
     Page {
-        Header(today.long(), "Тренировки") { IconBtn(Icon.Gear, { app.go(Screen.Settings) }, color = C.Muted, label = "Настройки") }
+        Header(today.long(), "Тренировки") {
+            if (app.gear != null) IconBtn(Icon.Dumbbell, { app.go(Screen.Dumbbells) }, color = C.Muted, label = "Гантельбилдер")
+            IconBtn(Icon.Gear, { app.go(Screen.Settings) }, color = C.Muted, label = "Настройки")
+        }
         StatusTags(app)
         app.takenNotice?.let { TakenPlaque(it, app::dismissTaken) }
 
@@ -332,7 +335,10 @@ fun PlanView(app: AppState, id: Uuid) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     // Начальная расстановка — шаг без упражнения и подписи (или с подписью «Начало»)
                     val changes = p.body.equipment.count { it.label { "" } != "Начало" }
-                    Txt("Оборудование" + if (changes > 0) " · $changes ${plural(changes, "смена", "смены", "смен")}" else "", T.strong)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Txt("Оборудование" + if (changes > 0) " · $changes ${plural(changes, "смена", "смены", "смен")}" else "", T.strong, Modifier.weight(1f))
+                        if (app.gear != null) Txt("Гантельбилдер", ts(14.sp, C.Lime), Modifier.tap { app.go(Screen.Dumbbells) })
+                    }
                     p.body.equipment.forEach { step ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Txt(step.label { app.exercise(it)?.nameRu }, T.meta, Modifier.weight(1f))

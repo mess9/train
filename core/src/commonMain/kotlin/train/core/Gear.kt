@@ -1,0 +1,628 @@
+package train.core
+
+import kotlinx.serialization.Serializable
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
+import kotlin.uuid.Uuid
+
+/**
+ * Набор разборных гантелей (ADR 0017): грифы и блины с фактическим весом и толщиной. Вес гантели —
+ * гриф с замками плюс блины, по факту, а не по надписям. Набор пополняется: новая покупка — ещё
+ * одна строка в [handles], [plates] или [loose].
+ */
+@Serializable
+data class Gear(
+    val handles: List<Handle> = emptyList(),
+    val plates: List<Plate> = emptyList(),
+    /** Груз, который на гриф не надеть, — только в рюкзак или в руки: бутылки воды. */
+    val loose: List<Loose> = emptyList(),
+)
+
+/** Груз без посадки: «бутылка 1,5 л». */
+@Serializable
+data class Loose(val name: String, val weight: Double, val count: Int)
+
+/** Вид гантельного грифа. */
+@Serializable
+data class Handle(
+    /** Имя целиком, как его скажут вслух: «пластиковый гантельный гриф», «штанга». */
+    val name: String,
+    /** Фактический вес с замками, кг. */
+    val weight: Double,
+    /**
+     * Место под блины на одной стороне, мм: сколько на деле влезает с затянутым замком. Толщины
+     * блинов замерены с запасом, поэтому проверенная сборка важнее линейки.
+     */
+    val sleeveMm: Double,
+    val count: Int,
+    /** Блины меняются за секунды (гайки Вейдера); иначе перестановка долгая — её избегают. */
+    val quick: Boolean = false,
+    val lengthMm: Double? = null,
+)
+
+/** Вид блина. Все блины садятся на все грифы. */
+@Serializable
+data class Plate(
+    /** Что написано на блине: «2,5». */
+    val label: String,
+    /** Фактический вес, кг. */
+    val weight: Double,
+    val thicknessMm: Double,
+    /** Сколько штук всего, на все грифы. */
+    val count: Int,
+    /** «пластик», «металл»: различает блины с одной надписью. */
+    val material: String? = null,
+)
+
+/**
+ * Вес до 0,5 кг — так он живёт в планах, подходах и сводках; точный — только в гантельбилдере.
+ * Середина — вниз: 14,25 → 14, 14,26 → 14,5.
+ */
+fun roundWeight(kg: Double): Double {
+    val g = (kg * 1000).roundToLong()
+    val q = g / 500
+    return (if (g - q * 500 > 250) q + 1 else q) * 0.5
+}
+
+/** 12 → «12», 13.85 → «13,85». */
+fun kg(x: Double): String {
+    val r = (x * 100).roundToLong()
+    if (r % 100 == 0L) return (r / 100).toString()
+    val s = (abs(r) / 100).toString() + "," + (abs(r) % 100).toString().padStart(2, '0').trimEnd('0')
+    return if (r < 0) "-$s" else s
+}
+
+private fun grams(kg: Double) = (kg * 1000).roundToInt()
+
+/** Собранная гантель: гриф вида [handle] (индекс в [Gear.handles]) и блины одной стороны — штук каждого вида. */
+data class Dumbbell(val handle: Int, val side: List<Int>) {
+    val plates: Int get() = side.sum()
+}
+
+/** Точный вес гантели, кг. */
+fun Gear.weight(d: Dumbbell): Double = grams(d) / 1000.0
+
+private fun Gear.grams(d: Dumbbell): Int =
+    grams(handles[d.handle].weight) + 2 * d.side.withIndex().sumOf { (i, k) -> k * grams(plates[i].weight) }
+
+/** Имя блина: надпись, а если она есть у двух видов — с материалом («1,25 металл»). */
+fun Gear.plateName(i: Int): String {
+    val p = plates[i]
+    val twin = plates.withIndex().any { (j, o) -> j != i && o.label == p.label }
+    return if (twin && p.material != null) "${p.label} ${p.material}" else p.label
+}
+
+/** Блины одной стороны от тяжёлого к лёгкому: «2,5+2+1,5+1,25 металл»; пусто — «без блинов». */
+fun Gear.sideText(side: List<Int>): String =
+    side.withIndex().filter { it.value > 0 }.sortedByDescending { plates[it.index].weight }
+        .flatMap { (i, k) -> List(k) { plateName(i) } }
+        .joinToString("+").ifEmpty { "без блинов" }
+
+/** «металлический гантельный гриф 13,85 (~14): 2,5+2+1,5 на сторону». */
+fun Gear.describe(d: Dumbbell): String {
+    val w = weight(d)
+    val exact = if (roundWeight(w) == w) kg(w) else "${kg(w)} (~${kg(roundWeight(w))})"
+    return "${handles[d.handle].name} $exact: ${sideText(d.side)}" + if (d.plates > 0) " на сторону" else ""
+}
+
+/** Всего блинов каждого вида. */
+val Gear.stock: List<Int> get() = plates.map { it.count }
+
+/**
+ * Все гантели, что собираются на грифе [handle] из блинов [free] (штук каждого вида на обе
+ * стороны): стороны одинаковые, блины стороны влезают в [Handle.sleeveMm]. По весу, при равном —
+ * меньше блинов.
+ */
+fun Gear.builds(handle: Int, free: List<Int> = stock): List<Dumbbell> {
+    val sleeve = handles[handle].sleeveMm + 1e-6
+    val out = mutableListOf<Dumbbell>()
+    val side = IntArray(plates.size)
+    fun go(i: Int, used: Double) {
+        if (i == plates.size) {
+            out += Dumbbell(handle, side.toList()); return
+        }
+        var k = 0
+        while (2 * k <= free[i] && used + k * plates[i].thicknessMm <= sleeve) {
+            side[i] = k
+            go(i + 1, used + k * plates[i].thicknessMm)
+            k++
+        }
+        side[i] = 0
+    }
+    go(0, 0.0)
+    return out.sortedWith(compareBy({ grams(it) }, { it.plates }))
+}
+
+private fun fits(d: Dumbbell, free: List<Int>) = d.side.withIndex().all { (i, k) -> 2 * k <= free[i] }
+
+private fun minus(free: List<Int>, d: Dumbbell) = free.mapIndexed { i, n -> n - 2 * d.side[i] }
+
+private fun plus(free: List<Int>, d: Dumbbell) = free.mapIndexed { i, n -> n + 2 * d.side[i] }
+
+/**
+ * Веса до 0,5, которые собираются на грифе [handle] из всего набора: для каждого — лучшая сборка
+ * (точный вес ближе к округлённому, потом меньше блинов).
+ */
+fun Gear.weights(handle: Int): List<Pair<Double, Dumbbell>> =
+    builds(handle).groupBy { roundWeight(weight(it)) }
+        .map { (w, ds) -> w to ds.minWith(closest(w)) }
+        .sortedBy { it.first }
+
+private fun Gear.closest(target: Double) =
+    compareBy<Dumbbell>({ abs(grams(it) - grams(target)) }, { it.plates })
+
+/** Ближайшие к [kg] веса, что собираются на каком-нибудь грифе: снизу и сверху (до 0,5). */
+fun Gear.nearest(kg: Double): Pair<Double?, Double?> {
+    val all = handles.indices.flatMap { h -> weights(h).map { it.first } }.distinct().sorted()
+    val t = roundWeight(kg)
+    return all.lastOrNull { it <= t } to all.firstOrNull { it >= t }
+}
+
+/**
+ * Собрать сразу несколько гантелей с весами [targets] (до 0,5) на грифах [slots] (вид каждого —
+ * индекс в [handles]) из блинов [free]. Гантели могут быть разными: на один гриф можно повесить все
+ * тяжёлые блины. Возвращает сборку для каждого веса по порядку и номер слота, или `null`, если
+ * блинов или места не хватает. Из вариантов — точнее к цели, потом меньше блинов, потом [prefer].
+ * [accept] отбирает итог по тому, что осталось: блины и свободные грифы каждого вида.
+ */
+fun Gear.assemble(
+    targets: List<Double>,
+    slots: List<Int> = allSlots(),
+    free: List<Int> = stock,
+    prefer: (slot: Int, target: Double) -> Double = { _, _ -> 0.0 },
+    accept: (free: List<Int>, freeHandles: List<Int>) -> Boolean = { _, _ -> true },
+): List<Pair<Int, Dumbbell>>? {
+    if (targets.size > slots.size) return null
+    val goal = targets.map { roundWeight(it) }
+    val byHandle = slots.distinct().associateWith { h ->
+        builds(h).groupBy { roundWeight(weight(it)) }.mapValues { (w, ds) -> ds.sortedWith(closest(w)) }
+    }
+    val capacity = handles.indices.map { h -> slots.count { it == h } }
+    val order = goal.indices.sortedByDescending { goal[it] }
+    fun price(d: Dumbbell, t: Int) = abs(grams(d) - grams(goal[t])) / 1000.0 + d.plates * 0.01
+    // Нижняя граница цены оставшихся гантелей: лучшая сборка каждой, будто блины не заняты
+    val floor = DoubleArray(order.size + 1)
+    for (n in order.indices.reversed()) {
+        val t = order[n]
+        floor[n] = floor[n + 1] + (byHandle.values.mapNotNull { m -> m[goal[t]]?.minOf { price(it, t) } }.minOrNull() ?: 0.0)
+    }
+    // Можно ли из этого состояния собрать остальное так, чтобы [accept] согласился. Грифы одного
+    // вида взаимозаменяемы, так что состояние — это блины и сколько грифов каждого вида занято
+    val memo = HashMap<Triple<Int, List<Int>, List<Int>>, Boolean>()
+    fun feasible(n: Int, free: List<Int>, busy: List<Int>): Boolean {
+        if (n == order.size) return accept(free, handles.indices.map { handles[it].count - busy[it] })
+        val key = Triple(n, free, busy)
+        memo[key]?.let { return it }
+        val t = order[n]
+        val ok = byHandle.any { (h, m) ->
+            busy[h] < capacity[h] && m[goal[t]].orEmpty().any { d ->
+                fits(d, free) && feasible(n + 1, minus(free, d), busy.bump(h))
+            }
+        }
+        memo[key] = ok
+        return ok
+    }
+    var best: List<Pair<Int, Dumbbell>>? = null
+    var bestCost = Double.MAX_VALUE
+    val pick = arrayOfNulls<Pair<Int, Dumbbell>>(goal.size)
+    val used = BooleanArray(slots.size)
+    // Ветка идёт дальше, только если из неё есть сборка, — перебор не тонет в тупиках
+    fun go(n: Int, free: List<Int>, busy: List<Int>, cost: Double) {
+        if (cost + floor[n] >= bestCost) return
+        if (n == order.size) {
+            best = pick.map { it!! }; bestCost = cost; return
+        }
+        val t = order[n]
+        val tried = mutableSetOf<Pair<Int, Double>>()
+        for (s in slots.indices) {
+            // Одинаковые свободные грифы с одной ценой взаимозаменяемы: пробуем один из них
+            if (used[s] || !tried.add(slots[s] to prefer(s, goal[t]))) continue
+            val h = slots[s]
+            for (d in byHandle.getValue(h)[goal[t]].orEmpty()) {
+                if (!fits(d, free)) continue
+                val rest = minus(free, d)
+                val next = busy.bump(h)
+                if (!feasible(n + 1, rest, next)) continue
+                used[s] = true
+                pick[t] = s to d
+                go(n + 1, rest, next, cost + price(d, t) + prefer(s, goal[t]))
+                used[s] = false
+            }
+        }
+    }
+    if (feasible(0, free, List(handles.size) { 0 })) go(0, free, List(handles.size) { 0 }, 0.0)
+    return best
+}
+
+private fun Gear.allSlots() = handles.indices.flatMap { h -> List(handles[h].count) { h } }
+
+private fun List<Int>.bump(i: Int) = mapIndexed { k, n -> if (k == i) n + 1 else n }
+
+/** Гантели и груз сразу: [pack] — из того, что не ушло на гантели, `null` — не собрать. */
+data class Setup(val dumbbells: List<Pair<Int, Dumbbell>>, val pack: Pack?)
+
+/**
+ * Собрать гантели [targets] на грифах [slots] и груз [load] из всего набора. Из сборок гантелей —
+ * лучшая из тех, что оставляют на груз; таких нет — лучшая без груза. `null` — не собрать гантели.
+ */
+fun Gear.setup(targets: List<Double>, load: Double?, slots: List<Int> = allSlots()): Setup? {
+    if (load == null) return assemble(targets, slots)?.let { Setup(it, null) }
+    val withLoad = assemble(targets, slots) { free, hs -> pack(load, free, hs) != null }
+    val dumbbells = withLoad ?: return assemble(targets, slots)?.let { Setup(it, null) }
+    val free = dumbbells.fold(stock) { f, (_, d) -> minus(f, d) }
+    val hs = handles.indices.map { h -> handles[h].count - dumbbells.count { it.second.handle == h } }
+    return Setup(dumbbells, pack(load, free, hs))
+}
+
+/**
+ * Что нужно у одного подхода плана: гантели [weights] (до 0,5), по одной на снаряд, и груз [load]
+ * без грифа в руках — рюкзак на подтягиваниях, вес на бёдрах в мосте.
+ */
+data class DumbbellNeed(
+    val exerciseId: Uuid?,
+    val at: String,
+    val weights: List<Double> = emptyList(),
+    val load: Double? = null,
+)
+
+/**
+ * Гантели и груз по ходу плана: блок за блоком, проход за проходом, упражнение за упражнением.
+ * Подход с весом даёт [Exercise.implements] гантелей этого веса, с `extraWeight` — груз.
+ */
+fun PlanBody.dumbbellNeeds(implements: (Uuid) -> Int, name: (Uuid) -> String?): List<DumbbellNeed> =
+    blocks.withIndex().flatMap { (bi, b) ->
+        val passes = b.items.maxOfOrNull { it.sets.size } ?: 0
+        val title = b.title ?: when (b.role) {
+            BlockRole.WARMUP -> "Разминка"
+            BlockRole.COOLDOWN -> "Заминка"
+            else -> "Блок ${bi + 1}"
+        }
+        (0 until passes).flatMap { p ->
+            b.items.mapNotNull { item ->
+                val set = item.sets.getOrNull(p) ?: return@mapNotNull null
+                val w = set.weight?.takeIf { it > 0 }
+                val load = set.extraWeight?.takeIf { it > 0 }
+                if (w == null && load == null) return@mapNotNull null
+                val label = (name(item.exerciseId) ?: title) + if (passes > 1) " · ${p + 1}-й проход" else ""
+                DumbbellNeed(
+                    item.exerciseId, label,
+                    weights = if (w == null) emptyList() else List(implements(item.exerciseId).coerceAtLeast(1)) { roundWeight(w) },
+                    load = load?.let { roundWeight(it) },
+                )
+            }
+        }
+    }
+
+/** Груз без сборки: блины поштучно, пустые грифы, [Gear.loose] — штук каждого вида. */
+data class Pack(val plates: List<Int>, val handles: List<Int>, val loose: List<Int>) {
+    val items: Int get() = plates.sum() + handles.sum() + loose.sum()
+}
+
+private fun Gear.grams(p: Pack): Int =
+    p.plates.withIndex().sumOf { (i, k) -> k * grams(plates[i].weight) } +
+        p.handles.withIndex().sumOf { (i, k) -> k * grams(handles[i].weight) } +
+        p.loose.withIndex().sumOf { (i, k) -> k * grams(loose[i].weight) }
+
+/** Точный вес груза, кг. */
+fun Gear.weight(p: Pack): Double = grams(p) / 1000.0
+
+/** «1,25+1,25 металл, металлический гантельный гриф, бутылка 1,5 л — 6,1 (~6)». */
+fun Gear.packText(p: Pack): String {
+    val parts = listOfNotNull(
+        p.plates.takeIf { it.any { k -> k > 0 } }?.let { sideText(it) },
+        p.handles.withIndex().filter { it.value > 0 }
+            .joinToString(", ") { (i, k) -> (if (k > 1) "$k× " else "") + handles[i].name }.ifEmpty { null },
+        p.loose.withIndex().filter { it.value > 0 }
+            .joinToString(", ") { (i, k) -> (if (k > 1) "$k× " else "") + loose[i].name }.ifEmpty { null },
+    )
+    val w = weight(p)
+    val exact = if (roundWeight(w) == w) kg(w) else "${kg(w)} (~${kg(roundWeight(w))})"
+    return parts.joinToString(", ").ifEmpty { "пусто" } + " — $exact"
+}
+
+/**
+ * Груз весом [target] (до 0,5) из свободного: блинов [freePlates], пустых грифов [freeHandles],
+ * [Gear.loose] [freeLoose]. Точнее к цели, при равном — меньше предметов. `null` — не собрать.
+ */
+fun Gear.pack(
+    target: Double,
+    freePlates: List<Int> = stock,
+    freeHandles: List<Int> = handles.map { it.count },
+    freeLoose: List<Int> = loose.map { it.count },
+): Pack? {
+    val goal = roundWeight(target)
+    val goalG = grams(goal)
+    val cap = goalG + 250
+    class St(val items: Int, val p: IntArray, val h: IntArray, val l: IntArray)
+    // Каждая штука — отдельно: рюкзак набирается поштучно, без пар и без места на грифе
+    val units = freePlates.withIndex().flatMap { (i, n) -> List(n.coerceAtLeast(0)) { Triple(0, i, grams(plates[i].weight)) } } +
+        freeHandles.withIndex().flatMap { (i, n) -> List(n.coerceAtLeast(0)) { Triple(1, i, grams(handles[i].weight)) } } +
+        freeLoose.withIndex().flatMap { (i, n) -> List(n.coerceAtLeast(0)) { Triple(2, i, grams(loose[i].weight)) } }
+    val dp = HashMap<Int, St>()
+    dp[0] = St(0, IntArray(plates.size), IntArray(handles.size), IntArray(loose.size))
+    for ((kind, i, g) in units) {
+        // Снимок парами: на Wasm запись HashMap ломается, если карту поменяли после её получения
+        for ((sum, st) in dp.map { it.key to it.value }) {
+            val ns = sum + g
+            if (ns > cap) continue
+            val cur = dp[ns]
+            if (cur != null && cur.items <= st.items + 1) continue
+            val p = st.p.copyOf()
+            val h = st.h.copyOf()
+            val l = st.l.copyOf()
+            when (kind) {
+                0 -> p[i]++
+                1 -> h[i]++
+                else -> l[i]++
+            }
+            dp[ns] = St(st.items + 1, p, h, l)
+        }
+    }
+    val best = dp.entries.filter { roundWeight(it.key / 1000.0) == goal }
+        .minWithOrNull(compareBy({ abs(it.key - goalG) }, { it.value.items })) ?: return null
+    return Pack(best.value.p.toList(), best.value.h.toList(), best.value.l.toList())
+}
+
+/** Перестановка: гриф [slot] был [from], стал [to] (`null` — пустой). */
+data class Rebuild(val slot: Int, val from: Dumbbell?, val to: Dumbbell?)
+
+/**
+ * Шаг: перед подходом [need] переставить [changes] и, если [repack], собрать груз [pack]
+ * (`null` — разобрать). Первый шаг — что собрать в начале.
+ */
+data class GearStep(
+    val need: DumbbellNeed?,
+    val changes: List<Rebuild>,
+    val repack: Boolean = false,
+    val pack: Pack? = null,
+)
+
+/**
+ * Сборки по ходу плана. [steps] — первый «Начало», дальше перестановки; [quickChanges] и
+ * [slowChanges] — сколько раз перебирали быстрые и долгие грифы после начала, [packChanges] —
+ * груз; [missing] — подходы, чьи веса не собираются вовсе.
+ */
+data class GearPlan(
+    val steps: List<GearStep>,
+    val quickChanges: Int,
+    val slowChanges: Int,
+    val packChanges: Int,
+    val missing: List<DumbbellNeed>,
+)
+
+/**
+ * Расписать гантели и груз по ходу плана так, чтобы перебирать поменьше, а долгие грифы — реже
+ * быстрых. В начале собираем сразу столько первых подходов, сколько влезет. Дальше жадно: у
+ * подхода уже есть нужное — ничего не трогаем; нет — пересобираем самое дешёвое: быстрый гриф
+ * дешевле долгого, груз дешевле грифа, то, что нужно дальше, дороже. Всё, что собирается из
+ * свободного до первой перестановки, — тоже в «Начало».
+ */
+fun Gear.schedule(needs: List<DumbbellNeed>): GearPlan {
+    val slots = allSlots()
+    val state = arrayOfNulls<Dumbbell>(slots.size)
+    var packed: Pack? = null
+    val start = mutableListOf<Rebuild>()
+    var startPack: Pack? = null
+    val steps = mutableListOf<GearStep>()
+    val missing = mutableListOf<DumbbellNeed>()
+    var quick = 0
+    var slow = 0
+    var packs = 0
+    fun changeCost(s: Int) = if (handles[slots[s]].quick) 1.0 else 6.0
+    fun rounded(d: Dumbbell?) = d?.let { roundWeight(weight(it)) }
+
+    // Начало: частые веса — на долгие грифы, редкие — на быстрые: их и будем перебирать
+    val freq = needs.flatMap { it.weights }.groupingBy { it }.eachCount()
+    var union = emptyList<Double>()
+    for (need in needs) {
+        val more = need.weights.groupingBy { it }.eachCount()
+        val have = union.groupingBy { it }.eachCount()
+        val next = union + more.flatMap { (w, n) -> List((n - (have[w] ?: 0)).coerceAtLeast(0)) { w } }
+        if (next.size == union.size) continue
+        val got = assemble(next, slots, prefer = { s, w -> if (handles[slots[s]].quick) 0.0 else 0.3 / (freq[w] ?: 1) }) ?: break
+        union = next
+        state.fill(null)
+        for ((s, d) in got) state[s] = d
+    }
+    slots.indices.forEach { s -> state[s]?.let { start += Rebuild(s, null, it) } }
+
+    for ((i, need) in needs.withIndex()) {
+        val later = needs.drop(i + 1)
+        val laterWeights = later.flatMap { it.weights }.toSet()
+        val laterLoads = later.mapNotNull { it.load }.toSet()
+        val beforeChanges = steps.isEmpty()
+        fun freePlates() = (state.filterNotNull().fold(stock) { f, d -> minus(f, d) })
+            .mapIndexed { k, n -> n - (packed?.plates?.get(k) ?: 0) }
+        // Пустые грифы, что не лежат в рюкзаке
+        fun emptySlots(): List<Int> {
+            val inPack = (packed?.handles ?: List(handles.size) { 0 }).toMutableList()
+            return slots.indices.filter { s -> state[s] == null && (inPack[slots[s]]-- <= 0) }
+        }
+        fun loss(s: Int) = changeCost(s) + if (rounded(state[s]) in laterWeights || rounded(state[s]) in laterLoads) changeCost(s) else 0.0
+        val packLoss = 0.5 + if (packed != null && roundWeight(weight(packed!!)) in laterLoads) 0.5 else 0.0
+
+        // Гантели: что уже собрано — каждая гантель одному весу
+        val taken = BooleanArray(slots.size)
+        val lacking = need.weights.filter { w ->
+            val s = slots.indices.firstOrNull { !taken[it] && rounded(state[it]) == w }
+            if (s != null) taken[s] = true
+            s == null
+        }
+        val changes = mutableListOf<Rebuild>()
+        var repack = false
+        var failed = false
+        if (lacking.isNotEmpty()) {
+            var best: Triple<List<Pair<Int, Dumbbell>>, List<Int>, Boolean>? = null
+            var bestCost = Double.MAX_VALUE
+            val clearable = slots.indices.filter { !taken[it] && state[it] != null }
+            for (cleared in subsets(clearable)) for (unpack in listOfNotNull(false, if (packed != null) true else null)) {
+                val clearCost = cleared.sumOf { loss(it) } + if (unpack) packLoss else 0.0
+                if (clearCost >= bestCost) continue
+                val empties = emptySlots() + if (unpack) slots.indices.filter { state[it] == null } - emptySlots().toSet() else emptyList()
+                val usable = empties + cleared
+                if (usable.size < lacking.size) continue
+                var free = cleared.fold(freePlates()) { f, s -> plus(f, state[s]!!) }
+                if (unpack) free = free.mapIndexed { k, n -> n + packed!!.plates[k] }
+                // Пустой гриф до первой перестановки собирается даром — уходит в «Начало». Если же
+                // что-то снимаем, это уже перестановка, и пустой гриф — такая же работа
+                val early = beforeChanges && cleared.isEmpty() && !unpack
+                val got = assemble(lacking, usable.map { slots[it] }, free, prefer = { k, w ->
+                    val s = usable[k]
+                    when {
+                        state[s] != null -> 0.0 // цена уже в clearCost
+                        early -> if (!handles[slots[s]].quick && w !in laterWeights) 0.3 else 0.0
+                        else -> changeCost(s)
+                    }
+                }) ?: continue
+                val cost = clearCost + got.sumOf { (k, _) -> if (state[usable[k]] == null && !early) changeCost(usable[k]) else 0.0 }
+                if (cost < bestCost) {
+                    bestCost = cost
+                    best = Triple(got.map { (k, d) -> usable[k] to d }, cleared, unpack)
+                }
+            }
+            if (best == null) failed = true else {
+                val (built, cleared, unpack) = best
+                for ((s, d) in built) {
+                    changes += Rebuild(s, state[s], d)
+                    taken[s] = true
+                }
+                for (s in cleared) if (built.none { it.first == s }) changes += Rebuild(s, state[s], null)
+                changes.forEach { state[it.slot] = it.to }
+                if (unpack) {
+                    packed = null
+                    repack = true
+                }
+            }
+        }
+
+        // Груз: подходит гантель, что уже собрана, или то, что в рюкзаке; иначе — собрать заново
+        val load = need.load
+        if (!failed && load != null && slots.indices.none { !taken[it] && rounded(state[it]) == load } &&
+            packed?.let { roundWeight(weight(it)) } != load
+        ) {
+            var best: Pair<Pack, List<Int>>? = null
+            var bestCost = Double.MAX_VALUE
+            val clearable = slots.indices.filter { !taken[it] && state[it] != null }
+            for (cleared in subsets(clearable)) {
+                val cost = cleared.sumOf { loss(it) } + if (packed != null) packLoss else 0.5
+                if (cost >= bestCost) continue
+                val plates0 = cleared.fold(freePlates()) { f, s -> plus(f, state[s]!!) }
+                    .mapIndexed { k, n -> n + (packed?.plates?.get(k) ?: 0) }
+                val hs = handles.indices.map { h ->
+                    slots.indices.count { slots[it] == h && (state[it] == null || it in cleared) }
+                }
+                val p = pack(load, plates0, hs) ?: continue
+                bestCost = cost
+                best = p to cleared
+            }
+            if (best == null) failed = true else {
+                val (p, cleared) = best
+                for (s in cleared) {
+                    changes += Rebuild(s, state[s], null)
+                    state[s] = null
+                }
+                packed = p
+                repack = true
+            }
+        }
+        if (failed) missing += need
+        // Гантели пересобраны, а груз не вышел — перестановка всё равно была: записываем её
+        if (changes.isEmpty() && !repack) continue
+        if (beforeChanges && changes.all { it.from == null } && (!repack || startPack == null)) {
+            start += changes
+            if (repack) startPack = packed
+        } else {
+            steps += GearStep(need, changes, repack, packed)
+            changes.map { it.slot }.distinct().forEach { if (handles[slots[it]].quick) quick++ else slow++ }
+            if (repack) packs++
+        }
+    }
+    return GearPlan(listOf(GearStep(null, start, startPack != null, startPack)) + steps, quick, slow, packs, missing)
+}
+
+/** Подмножества по возрастанию размера: сначала пустое. */
+private fun <T> subsets(xs: List<T>): List<List<T>> =
+    (0 until (1 shl xs.size)).map { m -> xs.filterIndexed { i, _ -> m and (1 shl i) != 0 } }.sortedBy { it.size }
+
+/** Что снять и что надеть на сторону, чтобы из [from] получить [to]: «снять 1,5, надеть 2,5 на сторону». */
+fun Gear.diffText(from: Dumbbell?, to: Dumbbell?): String {
+    val a = from?.side ?: List(plates.size) { 0 }
+    val b = to?.side ?: List(plates.size) { 0 }
+    val off = plates.indices.map { (a[it] - b[it]).coerceAtLeast(0) }
+    val on = plates.indices.map { (b[it] - a[it]).coerceAtLeast(0) }
+    return listOfNotNull(
+        off.takeIf { it.any { k -> k > 0 } }?.let { "снять ${sideText(it)}" },
+        on.takeIf { it.any { k -> k > 0 } }?.let { "надеть ${sideText(it)}" },
+    ).joinToString(", ").ifEmpty { "без изменений" } + " на сторону"
+}
+
+/** Шаги оборудования для плана (`body.equipment`): начало и каждая перестановка. */
+fun Gear.equipmentSteps(plan: GearPlan): List<EquipmentStep> = plan.steps.mapNotNull { step ->
+    val parts = if (step.need == null) {
+        step.changes.mapNotNull { it.to }.sortedByDescending { weight(it) }.map { describe(it) }
+    } else {
+        step.changes.map { c ->
+            val name = handles[c.to?.handle ?: c.from!!.handle].name
+            val from = c.from?.let { kg(roundWeight(weight(it))) } ?: "пустой"
+            val to = c.to?.let { kg(roundWeight(weight(it))) } ?: "пустой"
+            "$name $from → $to: ${diffText(c.from, c.to)}"
+        }
+    }.groupingBy { it }.eachCount().map { (text, n) -> if (n > 1) "$n× $text" else text } +
+        listOfNotNull(if (step.repack) "груз: " + (step.pack?.let { packText(it) } ?: "разобрать") else null)
+    if (parts.isEmpty()) null else EquipmentStep(step.need?.exerciseId, step.need?.at ?: "Начало", parts.joinToString("; "))
+}
+
+/** Ошибки набора: пустые имена, неположительные веса и размеры, отрицательные штуки. Пусто — годен. */
+fun Gear.problems(): List<String> = buildList {
+    handles.forEachIndexed { i, h ->
+        if (h.name.isBlank()) add("handles[$i].name — пусто")
+        if (h.weight <= 0) add("handles[$i].weight — вес грифа с замками, кг, больше нуля")
+        if (h.sleeveMm <= 0) add("handles[$i].sleeveMm — место под блины на сторону, мм, больше нуля")
+        if (h.count < 0) add("handles[$i].count — штук, не меньше нуля")
+    }
+    plates.forEachIndexed { i, p ->
+        if (p.label.isBlank()) add("plates[$i].label — надпись на блине, пусто")
+        if (p.weight <= 0) add("plates[$i].weight — фактический вес, кг, больше нуля")
+        if (p.thicknessMm <= 0) add("plates[$i].thicknessMm — толщина, мм, больше нуля")
+        if (p.count < 0) add("plates[$i].count — штук, не меньше нуля")
+    }
+    loose.forEachIndexed { i, l ->
+        if (l.name.isBlank()) add("loose[$i].name — пусто")
+        if (l.weight <= 0) add("loose[$i].weight — вес, кг, больше нуля")
+        if (l.count < 0) add("loose[$i].count — штук, не меньше нуля")
+    }
+    if (handles.size > 6 || handles.sumOf { it.count } > 8) add("грифов больше 8 — расчёт перестановок станет медленным")
+}
+
+/** Набор текстом — для `brief` и `gym gear get`. */
+fun Gear.toText(): String = listOfNotNull(
+    handles.takeIf { it.isNotEmpty() }?.joinToString("; ", "грифы: ") {
+        "${it.name} ×${it.count} — ${kg(it.weight)} кг, ${kg(it.sleeveMm)} мм на сторону, " +
+            if (it.quick) "блины меняются быстро" else "блины меняются долго"
+    },
+    plates.takeIf { it.isNotEmpty() }?.withIndex()?.joinToString("; ", "блины: ") { (i, p) ->
+        "${plateName(i)} ×${p.count} — ${kg(p.weight)} кг, ${kg(p.thicknessMm)} мм"
+    },
+    loose.takeIf { it.isNotEmpty() }?.joinToString("; ", "груз без грифа: ") { "${it.name} ×${it.count} — ${kg(it.weight)} кг" },
+    handles.indices.joinToString("; ", "собирается (до 0,5): ") { h ->
+        val ws = weights(h).map { it.first }
+        "${handles[h].name} ${ranges(ws)}"
+    }.takeIf { handles.isNotEmpty() },
+).joinToString("\n")
+
+/** «0,5; 2,5–9; 10–15» — подряд идущие через 0,5 веса одним отрезком. */
+fun ranges(ws: List<Double>): String {
+    if (ws.isEmpty()) return "ничего"
+    val out = mutableListOf<String>()
+    var a = ws[0]
+    var b = ws[0]
+    for (w in ws.drop(1)) {
+        if (w - b <= 0.5 + 1e-9) b = w else {
+            out += if (a == b) kg(a) else "${kg(a)}–${kg(b)}"
+            a = w; b = w
+        }
+    }
+    out += if (a == b) kg(a) else "${kg(a)}–${kg(b)}"
+    return out.joinToString(", ")
+}

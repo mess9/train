@@ -67,8 +67,10 @@ data class Exercise(
 @Serializable
 data class Profile(
     val name: String? = null,
-    /** Оборудование свободным текстом: блины, грифы, потолок веса. */
+    /** Оборудование свободным текстом: турник, доска, правила; гантели — в [gear]. */
     val equipment: String? = null,
+    /** Разборные гантели: грифы и блины с фактическим весом (ADR 0017). */
+    val gear: Gear? = null,
     val notes: String? = null,
     val vibration: Boolean = false,
     /** Пресеты таймера в шапке тренировки, секунды по возрастанию; пусто — [DEFAULT_TIMER_PRESETS]. */

@@ -96,6 +96,9 @@ sealed interface Screen {
     data object PhotoCompare : Screen
 
     data object Settings : Screen
+
+    /** Гантельбилдер: сборка гантели из набора в профиле. */
+    data object Dumbbells : Screen
 }
 
 /** Что телефон помнит с прошлой связи (ключ `cache`). Потерять не страшно — подтянется заново. */

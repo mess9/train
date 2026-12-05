@@ -237,6 +237,7 @@ class BriefCmd : ApiCommand("brief", "Сводка для агента пере�
             "## профиль" to listOfNotNull(
                 profile.heightCm?.let { "рост ${it.toInt()} см" },
                 profile.equipment?.let { "оборудование: $it" },
+                profile.gear?.takeIf { it.handles.isNotEmpty() }?.let { "гантели (фактический вес, `gym dumbbell …`):\n${it.toText()}" },
                 profile.notes?.let { "заметки:\n$it" },
             ).joinToString("\n"),
             "## планы" to plans.sortedBy { it.date }.joinToString("\n") {

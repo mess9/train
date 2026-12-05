@@ -72,7 +72,7 @@ private fun RawOption.moment(): NullableOption<Instant, Instant> =
 private fun RawOption.recordType() = choice(RecordType.entries.associateBy { it.name.lowercase() }, ignoreCase = true)
 
 /** Файл или `-` — stdin. */
-private fun ApiCommand.readInput(path: String): String =
+internal fun ApiCommand.readInput(path: String): String =
     if (path == "-") {
         generateSequence(::readLine).joinToString("\n")
     } else {
@@ -337,7 +337,7 @@ class ProfileGet : ApiCommand("get", "Профиль") {
     override suspend fun exec() = out(api.profile())
 }
 
-class ProfilePut : ApiCommand("put", "Заменить профиль. JSON: {name?, equipment?, notes?, vibration?, timerPresets?, heightCm?, birthDate?}") {
+class ProfilePut : ApiCommand("put", "Заменить профиль. JSON: {name?, equipment?, notes?, vibration?, timerPresets?, heightCm?, birthDate?, gear?}; без gear набор гантелей прежний — его правит `gear put`") {
     private val file by argument(help = "файл JSON или - для stdin")
     override suspend fun exec() {
         val text = readInput(file)

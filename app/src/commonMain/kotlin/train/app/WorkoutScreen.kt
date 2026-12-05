@@ -79,6 +79,7 @@ import train.core.like
 import train.core.move
 import train.core.order
 import train.core.restoreOrder
+import train.core.roundWeight
 import train.core.rate
 import train.core.removeItem
 import train.core.removeSet
@@ -193,7 +194,11 @@ fun WorkoutScreen(app: AppState) {
                     Tag(if (app.paused) "пауза · $n" else "в очереди · $n")
                 }
             }
-            val timer: @Composable () -> Unit = { IconBtn(Icon.Timer, { sheet = WSheet.Tools }, label = "Таймер и секундомер") }
+            val timer: @Composable () -> Unit = {
+                // Гантельбилдер — рядом с таймером: какие блины навесить на вес подхода
+                if (app.gear != null) IconBtn(Icon.Dumbbell, { app.go(Screen.Dumbbells) }, label = "Гантельбилдер")
+                IconBtn(Icon.Timer, { sheet = WSheet.Tools }, label = "Таймер и секундомер")
+            }
             Column(Modifier.fillMaxWidth().background(C.Bar)) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -610,16 +615,16 @@ private fun SetLine(
         val key = rowKey(item, row.setNo)
         when (type) {
             RecordType.WEIGHT_REPS -> {
-                ValueField("$key-w", v.weight, true, kg) { x -> edit { copy(weight = x) } }
+                ValueField("$key-w", v.weight, true, kg) { x -> edit { copy(weight = x?.let(::roundWeight)) } }
                 ValueField("$key-r", v.reps?.toDouble(), false, "повт") { x -> edit { copy(reps = x?.toInt()) } }
             }
             RecordType.REPS -> {
-                ValueField("$key-x", v.extraWeight, true, "+кг", "+") { x -> edit { copy(extraWeight = x) } }
+                ValueField("$key-x", v.extraWeight, true, "+кг", "+") { x -> edit { copy(extraWeight = x?.let(::roundWeight)) } }
                 ValueField("$key-r", v.reps?.toDouble(), false, "повт") { x -> edit { copy(reps = x?.toInt()) } }
             }
             RecordType.TIME -> SecondsField("$key-s", v.seconds) { x -> edit { copy(seconds = x) } }
             RecordType.WEIGHT_TIME -> {
-                ValueField("$key-w", v.weight, true, kg) { x -> edit { copy(weight = x) } }
+                ValueField("$key-w", v.weight, true, kg) { x -> edit { copy(weight = x?.let(::roundWeight)) } }
                 SecondsField("$key-s", v.seconds) { x -> edit { copy(seconds = x) } }
             }
         }
