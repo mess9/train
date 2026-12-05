@@ -18,6 +18,7 @@ import train.core.equipmentSteps
 import train.core.kg
 import train.core.nearest
 import train.core.packText
+import train.core.present
 import train.core.problems
 import train.core.roundWeight
 import train.core.schedule
@@ -33,7 +34,7 @@ import train.core.weights
 abstract class DumbbellCommand(name: String, about: String) : TextCommand(name, about) {
     /** Набор из профиля; нет — ошибка с подсказкой. */
     protected suspend fun gear(): Gear =
-        api.profile().gear?.takeIf { it.handles.isNotEmpty() } ?: fail("набор гантелей не задан — `gym gear put`")
+        api.profile().gear?.takeIf { it.present.isNotEmpty() } ?: fail("набор гантелей не задан — `gym gear put`")
 }
 
 class GearGet : TextCommand("get", "Набор гантелей: грифы, блины, груз без грифа и что собирается (до 0,5)") {
@@ -47,11 +48,12 @@ class GearPut : TextCommand(
     "put",
     """
     Заменить набор гантелей целиком; остальной профиль не меняется. JSON (вывод `gear get --json`):
-    {handles: [{name, weight, sleeveMm, count, quick?, lengthMm?}],
+    {handles: [{name, weight, sleeveMm, count, quick?, lengthMm?, material?}],
      plates: [{label, weight, thicknessMm, count, material?}],
      loose: [{name, weight, count}]}.
     weight — фактический, взвешенный, кг; sleeveMm — место под блины на одной стороне, сколько влезает
-    на деле; quick — блины меняются за секунды. Покупка — ещё строка того же вида.
+    на деле; quick — блины меняются за секунды; material — «пластик», «металл». Покупка — ещё строка
+    того же вида.
     """.trimIndent(),
 ) {
     private val file by argument(help = "файл JSON или - для stdin")
@@ -76,10 +78,10 @@ private fun Gear.out(d: Dumbbell) = BuildOut(handles[d.handle].name, roundWeight
 class DumbbellWeights : DumbbellCommand("weights", "Какие веса собираются на каждом грифе (до 0,5) и из каких блинов на сторону") {
     override suspend fun exec() {
         val g = gear()
-        val all = g.handles.indices.flatMap { h -> g.weights(h).map { g.out(it.second) } }
+        val all = g.present.flatMap { h -> g.weights(h).map { g.out(it.second) } }
         if (json) return out(all)
         echo(
-            g.handles.indices.joinToString("\n\n") { h ->
+            g.present.joinToString("\n\n") { h ->
                 val hd = g.handles[h]
                 "${hd.name} ×${hd.count}, блины меняются ${if (hd.quick) "быстро" else "долго"}:\n" +
                     g.weights(h).joinToString("\n") { (w, d) -> "  ${kg(w)} — ${kg(g.weight(d))}: ${g.sideText(d.side)}" }
@@ -170,7 +172,8 @@ class DumbbellPlan : DumbbellCommand(
         val g = gear()
         val plan = api.plan(id)
         val ids = plan.body.blocks.flatMap { b -> b.items.map { it.exerciseId } }.toSet()
-        val ex = ids.mapNotNull { runCatching { api.exercise(it) }.getOrNull() }.associateBy { it.id }
+        // Справочник не ответил — не гадать: одна гантель вместо пары испортит шаги плана
+        val ex = ids.map { api.exercise(it) }.associateBy { it.id }
         val needs = plan.body.dumbbellNeeds({ ex[it]?.implements ?: 1 }, { ex[it]?.nameRu })
         val gp = g.schedule(needs)
         val steps = g.equipmentSteps(gp)

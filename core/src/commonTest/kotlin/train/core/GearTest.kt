@@ -200,6 +200,54 @@ class GearTest {
         assertEquals(listOf("Молот · 1-й проход", "Гоблет · 1-й проход", "Молот · 2-й проход"), needs.map { it.at })
         assertEquals(listOf(12.0, 12.0), needs[0].weights)
         assertEquals(listOf(14.0), needs[1].weights, "вес плана — до 0,5")
+        assertEquals(listOf(0, 0, 1), needs.map { it.pass })
+        assertEquals(body.blocks[0].items[0].id, needs[2].itemId)
+    }
+
+    @Test
+    fun layoutNeedsSkipRemovedItems() {
+        val a = newId()
+        val b = newId()
+        val layout = WorkoutLayout(
+            listOf(
+                LayoutBlock(
+                    newId(), BlockRole.WARMUP, null,
+                    listOf(LayoutItem(newId(), a, RecordType.WEIGHT_REPS, false, listOf(TargetSet(weight = 4.0)))),
+                ),
+                LayoutBlock(
+                    newId(), BlockRole.MAIN, "Круг",
+                    listOf(
+                        LayoutItem(newId(), a, RecordType.WEIGHT_REPS, false, listOf(TargetSet(weight = 9.0))),
+                        LayoutItem(newId(), b, RecordType.WEIGHT_REPS, false, listOf(TargetSet(weight = 14.0)), removed = true),
+                    ),
+                ),
+            ),
+        )
+        val needs = layout.dumbbellNeeds({ 2 }, { null })
+        assertEquals(listOf("Разминка", "Круг"), needs.map { it.at })
+        assertEquals(listOf(0, 1), needs.map { it.block })
+        assertEquals(layout.blocks[1].items[0].id, needs[1].itemId)
+    }
+
+    @Test
+    fun momentsFollowChanges() {
+        val pass = listOf(
+            DumbbellNeed(null, "румынская", listOf(14.0, 14.0)),
+            DumbbellNeed(null, "подтягивания", load = 6.0),
+            DumbbellNeed(null, "молот", listOf(9.0, 9.0)),
+        )
+        val needs = pass + pass.map { it.copy(pass = 1) }
+        val plan = GEAR.schedule(needs)
+        val ms = GEAR.moments(needs, plan)
+        assertEquals(needs.size, ms.size)
+        ms.forEach { m ->
+            // Каждый подход берёт гантели своего веса из того, что на грифах
+            assertEquals(m.need.weights, m.uses.map { roundWeight(GEAR.weight(m.rig[it]!!)) })
+            m.need.load?.let { assertEquals(it, roundWeight(GEAR.weight(m.pack!!))) }
+        }
+        // Перестановки — ровно шаги плана, у тех же подходов
+        assertEquals(plan.steps.drop(1), ms.mapNotNull { it.step })
+        assertNull(ms[0].step, "всё для первого подхода собрано в начале")
     }
 
     @Test
@@ -258,15 +306,56 @@ class GearTest {
     }
 
     @Test
+    fun handleOutOfStockBuildsNothing() {
+        val g = GEAR.copy(handles = listOf(GEAR.handles[PLASTIC].copy(count = 0), GEAR.handles[METAL]))
+        assertEquals(listOf(METAL), g.present)
+        assertEquals(null to 1.5, g.nearest(0.5), "пустой пластиковый 0,35 (~0,5) не в счёт")
+        assertTrue("пластиковый гантельный гриф 0,5" !in g.toText(), g.toText())
+    }
+
+    @Test
+    fun pairOfSameWeightIsTwins() {
+        // 2+1,5+1,5 (10,05) ближе к 10, но полуторок на две не хватит; 2,5+1,25+1,25 (9,85) — на обе
+        val got = assertNotNull(GEAR.assemble(listOf(10.0, 10.0), listOf(PLASTIC, PLASTIC)))
+        assertEquals(1, got.map { it.second }.distinct().size, got.toString())
+        assertEquals(9.85, GEAR.weight(got[0].second))
+    }
+
+    /** Точная 3 — по 1 на сторону — забирает килограммовые блины; 2,8 (~3) на 0,9 оставляет их грузу 2,5. */
+    private val spare = Gear(
+        listOf(Handle("гриф", 1.0, 100.0, 1)),
+        listOf(Plate("1", 1.0, 10.0, 2), Plate("0,9", 0.9, 10.0, 2)),
+        listOf(Loose("гирька", 0.3, 1)),
+    )
+
+    @Test
     fun setupPicksDumbbellThatLeavesLoad() {
-        // Точная 3 — по 1 на сторону — забирает килограммовые блины; 2,8 (~3) на 0,9 оставляет их грузу
-        val g = Gear(
-            listOf(Handle("гриф", 1.0, 100.0, 1)),
-            listOf(Plate("1", 1.0, 10.0, 2), Plate("0,9", 0.9, 10.0, 2)),
-            listOf(Loose("гирька", 0.3, 1)),
+        val s = assertNotNull(spare.setup(listOf(3.0), 2.5))
+        assertEquals(2.8, spare.weight(s.dumbbells.single().second))
+        assertEquals("1+1, гирька — 2,3 (~2,5)", spare.packText(assertNotNull(s.pack)))
+    }
+
+    @Test
+    fun scheduleBuildsDumbbellThatLeavesLoad() {
+        // Тот же подход в плане: в «Начале» сразу 2,8 и груз, а не точная 3 и груз в missing
+        val plan = spare.schedule(listOf(DumbbellNeed(null, "подход", listOf(3.0), load = 2.5)))
+        assertEquals(emptyList(), plan.missing)
+        val start = plan.steps.single()
+        assertEquals(listOf(2.8), start.changes.map { spare.weight(it.to!!) })
+        assertEquals("1+1, гирька — 2,3 (~2,5)", spare.packText(assertNotNull(start.pack)))
+    }
+
+    @Test
+    fun scheduleRebuildsUsedDumbbellForLoad() {
+        // Точной 3 уже работали — переход на 2,8 ради груза это перестановка, а не «Начало»
+        val plan = spare.schedule(
+            listOf(DumbbellNeed(null, "раз", listOf(3.0)), DumbbellNeed(null, "два", listOf(3.0), load = 2.5)),
         )
-        val s = assertNotNull(g.setup(listOf(3.0), 2.5))
-        assertEquals(2.8, g.weight(s.dumbbells.single().second))
-        assertEquals("1+1, гирька — 2,3 (~2,5)", g.packText(assertNotNull(s.pack)))
+        assertEquals(emptyList(), plan.missing)
+        assertEquals(listOf(3.0), plan.steps[0].changes.map { spare.weight(it.to!!) })
+        val step = plan.steps[1]
+        assertEquals("два", step.need?.at)
+        assertEquals(listOf(2.8), step.changes.map { spare.weight(it.to!!) })
+        assertTrue(step.repack)
     }
 }

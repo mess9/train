@@ -58,10 +58,14 @@ class GearCliTest {
 
     private fun file(text: String) = Files.createTempFile("gear", ".json").also { Files.writeString(it, text) }.toString()
 
-    private fun run(vararg args: String, reply: (HttpRequestData) -> String): CliktCommandTestResult {
+    private fun run(
+        vararg args: String,
+        status: (HttpRequestData) -> HttpStatusCode = { HttpStatusCode.OK },
+        reply: (HttpRequestData) -> String,
+    ): CliktCommandTestResult {
         val engine = MockEngine { req ->
             requests += req to (req.body as? TextContent)?.text
-            respond(reply(req), HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+            respond(reply(req), status(req), headersOf(HttpHeaders.ContentType, "application/json"))
         }
         val cmd = gym { HttpClient(engine) }
         return cmd.test(args.toList(), envvars = env) { runBlocking { cmd.parse(it) } }
@@ -159,5 +163,26 @@ class GearCliTest {
         assertEquals(3, put.baseVersion)
         assertEquals(listOf("Начало"), put.body.equipment.map { it.at })
         assertEquals(plan.body.blocks, put.body.blocks)
+    }
+
+    @Test
+    fun planStopsWhenCatalogFails() {
+        // Без справочника не узнать, пара ли нужна: шаги не пишутся, команда падает
+        val romanian = Exercise(newId(), "Румынская тяга", implements = 2)
+        val block = Block(title = "Круг", items = listOf(BlockItem(exerciseId = romanian.id, sets = listOf(TargetSet(weight = 16.5, repsMin = 10)))))
+        val plan = Plan(newId(), LocalDate(2026, 12, 6), "Суббота", 3, PlanBody(listOf(block)), PlanStatus.PLANNED)
+        val down = { req: HttpRequestData -> req.url.encodedPath.startsWith("/api/exercises/") }
+        val r = run(
+            "dumbbell", "plan", plan.id.toString(), "--apply",
+            status = { if (down(it)) HttpStatusCode.ServiceUnavailable else HttpStatusCode.OK },
+        ) { req ->
+            when {
+                req.url.encodedPath == "/api/profile" -> profileJson()
+                down(req) -> """{"error":"справочник недоступен","status":503}"""
+                else -> TrainJson.encodeToString(Plan.serializer(), plan)
+            }
+        }
+        assertEquals(1, r.statusCode, r.stdout)
+        assertTrue(requests.none { it.first.method == HttpMethod.Put })
     }
 }

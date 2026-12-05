@@ -211,6 +211,8 @@ class AppState(private val scope: CoroutineScope) {
             restState = v
             runCatching { storage.saveRest(v) }
         }
+    /** С какой сборки открыть гантельбилдер; экран забирает и обнуляет. */
+    var builderPreset: BuilderPreset? = null
     private var toolsState by mutableStateOf(storage.loadTools())
     var tools: Tools
         get() = toolsState

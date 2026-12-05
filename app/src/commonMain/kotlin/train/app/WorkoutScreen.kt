@@ -175,6 +175,10 @@ fun WorkoutScreen(app: AppState) {
 
     val passes = s.passes()
     val tints = tints(w.layout.blocks.map { it.role })
+    // Сборки по ходу тренировки: что на грифах перед следующим неотмеченным подходом
+    val gear = app.gear
+    val gearRun = remember(w.layout, gear) { app.gearRun(w.layout) }
+    val nextGear = gearRun?.next(passes)?.let { gearRun.moments[it] }
 
     // В круге отмеченный подход, закрывший проход, держится над следующим недолго — видно, что
     // отметка прошла, — и карточка сворачивается, как остальные: на экране только текущий проход
@@ -196,7 +200,11 @@ fun WorkoutScreen(app: AppState) {
             }
             val timer: @Composable () -> Unit = {
                 // Гантельбилдер — рядом с таймером: какие блины навесить на вес подхода
-                if (app.gear != null) IconBtn(Icon.Dumbbell, { app.go(Screen.Dumbbells) }, label = "Гантельбилдер")
+                // Точка — перед следующим подходом надо переставить; гантельбилдер откроется на его сборке
+                if (gear != null) Box {
+                    IconBtn(Icon.Dumbbell, { app.openBuilder(nextGear?.let { gearRun.preset(it) }) }, label = "Гантельбилдер")
+                    if (nextGear?.step != null) Box(Modifier.align(Alignment.TopEnd).padding(top = 7.dp, end = 7.dp)) { Dot(C.Lime, size = 9.dp) }
+                }
                 IconBtn(Icon.Timer, { sheet = WSheet.Tools }, label = "Таймер и секундомер")
             }
             Column(Modifier.fillMaxWidth().background(C.Bar)) {
@@ -289,7 +297,18 @@ fun WorkoutScreen(app: AppState) {
                 if (reorder) ReorderBar(Modifier.align(Alignment.BottomEnd), onCancel = { endReorder(keep = false) }, onKeep = { endReorder(keep = true) })
             }
 
-            if (rest != null) RestBar(app, rest, now)
+            if (rest != null) {
+                // Отдых перед подходом, где надо переставить, — на это время и плашка: что снять, что надеть
+                val change = nextGear?.takeIf { it.step != null }
+                if (change != null && gearRun != null) Column(Modifier.fillMaxWidth().background(C.Bar)) {
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(C.Border))
+                    val b = change.need.block
+                    Box(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp)) {
+                        ChangePlate(app, gearRun, change, blockTitle(w.layout.blocks[b].role, w.layout.blocks[b].title, b), tints[b])
+                    }
+                }
+                RestBar(app, rest, now)
+            }
         }
 
         when (val sh = sheet) {

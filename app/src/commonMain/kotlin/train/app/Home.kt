@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import train.core.equipmentSteps
 import train.core.Plan
 import train.core.Workout
 import train.core.PlanStatus
@@ -329,17 +330,31 @@ fun PlanView(app: AppState, id: Uuid) {
             Gap(12.dp)
             Surface(Modifier.fillMaxWidth(), C.Field, radius = 12.dp) { Txt(it, ts(14.sp, C.Soft), Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) }
         }
-        if (p.body.equipment.isNotEmpty()) {
+        val layout = remember(p) { p.body.snapshot(app::exercise) }
+        val tints = tints(layout.blocks.map { it.role })
+        // Эквип есть — сборки гантелей считаются здесь же по свежему эквипу и рисуются. Шаги тренера,
+        // что их не повторяют (турник, доска, коврик, свои правки), — текстом, как были
+        val gear = app.gear
+        val run = remember(layout, gear) { app.gearRun(layout) }
+        val other = remember(p, run) {
+            val mine = run?.let { r -> r.gear.equipmentSteps(r.plan).map { it.setup }.toSet() }.orEmpty()
+            p.body.equipment.filterNot { it.setup in mine }
+        }
+        if (run != null) {
+            Gap(12.dp)
+            AssemblyCard(app, run, layout.blocks.mapIndexed { i, b -> blockTitle(b.role, b.title, i) }, tints)
+        }
+        if (other.isNotEmpty()) {
             Gap(12.dp)
             Surface(Modifier.fillMaxWidth(), C.Field, radius = 12.dp) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     // Начальная расстановка — шаг без упражнения и подписи (или с подписью «Начало»)
-                    val changes = p.body.equipment.count { it.label { "" } != "Начало" }
+                    val changes = other.count { it.label { "" } != "Начало" }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Txt("Оборудование" + if (changes > 0) " · $changes ${plural(changes, "смена", "смены", "смен")}" else "", T.strong, Modifier.weight(1f))
-                        if (app.gear != null) Txt("Гантельбилдер", ts(14.sp, C.Lime), Modifier.tap { app.go(Screen.Dumbbells) })
+                        if (gear != null && run == null) Txt("Гантельбилдер", ts(14.sp, C.Lime), Modifier.tap { app.go(Screen.Dumbbells) })
                     }
-                    p.body.equipment.forEach { step ->
+                    other.forEach { step ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Txt(step.label { app.exercise(it)?.nameRu }, T.meta, Modifier.weight(1f))
                             Txt(step.setup, ts(14.sp, C.Soft), Modifier.weight(1f))
@@ -348,8 +363,6 @@ fun PlanView(app: AppState, id: Uuid) {
                 }
             }
         }
-        val layout = remember(p) { p.body.snapshot(app::exercise) }
-        val tints = tints(layout.blocks.map { it.role })
         // Порядок внутри блока меняется, пока план не начат: потом он заморожен
         val active = app.session?.active
         val movable = app.key != null && status != PlanStatus.STARTED && active?.planId != p.id
@@ -371,6 +384,7 @@ fun PlanView(app: AppState, id: Uuid) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Txt(ex?.nameRu ?: "Упражнение не в справочнике", T.strong, Modifier.exerciseLink(app, item.exerciseId, ex?.nameRu))
                             Txt(planTarget(b, item, if (circuit) passes else 1, ex?.implements ?: 1), T.meta)
+                            run?.let { r -> AssemblyTag(app, r, item.id, tints[i]) }
                             item.note?.let { Txt(it, T.small) }
                         }
                     }
