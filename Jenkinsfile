@@ -33,7 +33,8 @@ pipeline {
         stage('Unit tests') {
             steps {
                 // Тесты сервера (@QuarkusTest) требуют Postgres через Docker — пока только локально
-                sh 'docker build --target test .'
+                // Результат тестов остаётся в кэше BuildKit без отдельного образа.
+                sh 'docker buildx build --target test --output type=cacheonly .'
             }
         }
 

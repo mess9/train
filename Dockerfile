@@ -18,7 +18,8 @@ COPY server server
 RUN --mount=type=cache,target=/root/.gradle \
     sh gradlew --no-daemon :server:quarkusBuild
 
-# docker build --target test . — тесты без Postgres: core, client, cli
+# Тесты без Postgres: core, client, cli. Результат нужен только в кэше BuildKit:
+# docker buildx build --target test --output type=cacheonly .
 FROM build AS test
 COPY .claude/skills/gym/SKILL.md .claude/skills/gym/SKILL.md
 RUN --mount=type=cache,target=/root/.gradle \

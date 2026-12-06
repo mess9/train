@@ -16,7 +16,9 @@
 ## Jenkins
 
 - Пуш в `main` = деплой: вебхук Gitea → Jenkins.
-- **В Jenkins только core, client, cli** — внутри `docker build --target test`. `server:test`
+- **В Jenkins только core, client, cli** — внутри
+  `docker buildx build --target test --output type=cacheonly .`: результат остаётся в кэше
+  BuildKit без отдельного образа, чтобы тестовые сборки не заполняли SSD. `server:test`
   там не идёт (нужен Docker в Docker): серверные тесты гоняй локально перед пушем. Коммит без
   файлов из `COPY` в `Dockerfile` (доки, `docs/`) берёт сборку и тесты из кэша слоёв.
   Исключение — `.claude/skills/gym/SKILL.md`: он включён через `.dockerignore` и копируется только

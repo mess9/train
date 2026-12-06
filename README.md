@@ -113,7 +113,8 @@ docker compose --env-file train.env ps   # server — healthy, http://127.0.0.1:
 ```
 
 На сервере (shelezyaka) деплоит Jenkins-задача `train` по [Jenkinsfile](Jenkinsfile): тесты
-`core`, `client`, `cli` в образе (`docker build --target test .`), push в `localhost:5000`,
+`core`, `client`, `cli` в BuildKit (`docker buildx build --target test --output type=cacheonly .`,
+без сохранения тестового образа), push в `localhost:5000`,
 `docker compose up` с секретом `train-env`, smoke-тест. Сборка образа передаёт коммит и номер
 сборки — `/api/info` и `gym info` показывают `0.2.0+<коммит>`. Версию (semver) поднимают в
 `gradle.properties`. Снаружи — `https://train.fil-lost.org`
