@@ -22,6 +22,7 @@ kotlin {
             implementation(kotlin("test"))
             implementation(libs.ktor.client.mock)
             implementation(libs.coroutines.core)
+            implementation(libs.coroutines.test)
         }
     }
 }

@@ -7,9 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -24,6 +22,8 @@ import train.client.PutResult
 import train.client.SendResult
 import train.client.linkOf
 import train.client.send
+import train.client.sync.QueueState
+import train.client.sync.QueueSynchronizer
 import train.core.BlockRole
 import train.core.DEVICE_APK
 import train.core.DEVICE_HEADER
@@ -752,10 +752,49 @@ class AppState(private val scope: CoroutineScope) {
 
     // Отправка очереди
 
-    private val wakeUp = Channel<Unit>(Channel.CONFLATED)
+    private val queueSync = QueueSynchronizer(
+        state = { QueueState(key, session?.userId, session?.outbox?.next(), owner, paused, rejected != null) },
+        identify = { client(it).me() },
+        send = { k, pending -> client(k).send(pending) },
+        onOwner = ::adopt,
+        onLink = { link = it },
+        onResult = { k, pending, result ->
+            when (result) {
+                is SendResult.Accepted -> {
+                    act { accepted(pending, result.server) }
+                    remember(result.server)
+                    link = Link.ONLINE
+                }
+                is SendResult.Conflict -> {
+                    act { conflict(result.server, result.serverOp) }
+                    remember(result.server)
+                    link = Link.ONLINE
+                }
+                is SendResult.Rejected -> {
+                    rejected = result
+                    link = Link.ONLINE
+                }
+                is SendResult.Taken -> {
+                    // Имя устройства необязательно; отмена запроса должна остановить корутину.
+                    val server = try {
+                        client(k).workout(result.workoutId).workout
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    if (key == k) {
+                        onTaken(result.workoutId, server)
+                        link = Link.ONLINE
+                    }
+                }
+                is SendResult.Failed -> Unit // Повтор и состояние связи обрабатывает отправитель.
+            }
+        },
+    )
 
     fun poke() {
-        wakeUp.trySend(Unit)
+        queueSync.poke()
     }
 
     fun pauseSending(on: Boolean) {
@@ -770,64 +809,6 @@ class AppState(private val scope: CoroutineScope) {
         rejected = null
         act { copy(outbox = outbox.copy(pending = outbox.pending.drop(1))) }
         poke()
-    }
-
-    private suspend fun syncLoop() {
-        var backoff = 2
-        while (true) {
-            val s = session
-            val p = s?.outbox?.next()
-            val k = key
-            if (k == null || paused || p == null || rejected != null) {
-                wakeUp.receive()
-                continue
-            }
-            // Сначала /me: чей это ключ. Без этого очередь могла бы уйти чужому (ADR 0008)
-            val o = owner
-            if (o?.first != k) {
-                try {
-                    val me = client(k).me()
-                    if (key == k) adopt(me, k)
-                } catch (e: Throwable) {
-                    link = linkOf(e).let { if (it == Link.ONLINE) Link.SERVER_ERROR else it }
-                    withTimeoutOrNull(backoff.seconds) { wakeUp.receive() }
-                    backoff = (backoff * 2).coerceAtMost(60)
-                }
-                continue
-            }
-            if (s.userId != o.second) {
-                link = Link.OTHER_USER
-                wakeUp.receive()
-                continue
-            }
-            when (val r = client(k).send(p)) {
-                is SendResult.Accepted -> {
-                    act { accepted(p, r.server) }
-                    remember(r.server)
-                    link = Link.ONLINE
-                    backoff = 2
-                }
-                is SendResult.Conflict -> {
-                    act { conflict(r.server, r.serverOp) }
-                    remember(r.server)
-                    link = Link.ONLINE
-                }
-                is SendResult.Rejected -> {
-                    rejected = r
-                    link = Link.ONLINE
-                }
-                is SendResult.Taken -> {
-                    // Кто забрал — ради подписи на плашке; не вышло — без неё
-                    onTaken(r.workoutId, runCatching { client(k).workout(r.workoutId).workout }.getOrNull())
-                    link = Link.ONLINE
-                }
-                is SendResult.Failed -> {
-                    link = r.link
-                    withTimeoutOrNull(backoff.seconds) { wakeUp.receive() }
-                    backoff = (backoff * 2).coerceAtMost(60)
-                }
-            }
-        }
     }
 
     // Картинки: с ключом через HTTP-клиент, в памяти на время работы; на диске их держит service worker
@@ -957,7 +938,7 @@ class AppState(private val scope: CoroutineScope) {
             poke()
             refresh(force = false)
         }
-        scope.launch { syncLoop() }
+        scope.launch { queueSync.run() }
         if (session?.active != null) {
             wake(true)
             go(Screen.Workout)

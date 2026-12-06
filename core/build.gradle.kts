@@ -31,8 +31,13 @@ kotlin {
     jvm()
     @OptIn(ExperimentalWasmDsl::class)
     wasmJs {
-        // Тесты общей логики гоняются на JVM; браузерный прогон потребовал бы Chrome в CI
-        browser { testTask { enabled = false } }
+        // В CI без Chrome остаётся JVM; локально включается -Ptrain.browserTests=true.
+        browser {
+            testTask {
+                enabled = providers.gradleProperty("train.browserTests").map(String::toBoolean).getOrElse(false)
+                useKarma { useChromeHeadless() }
+            }
+        }
     }
 
     sourceSets {
@@ -46,6 +51,9 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
+        }
+        wasmJsMain.dependencies {
+            implementation(npm("@js-joda/timezone", libs.versions.jsjodaTimezone.get()))
         }
     }
 }

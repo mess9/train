@@ -1,3 +1,6 @@
+import org.jetbrains.kotlin.gradle.targets.wasm.yarn.WasmYarnPlugin
+import org.jetbrains.kotlin.gradle.targets.wasm.yarn.WasmYarnRootExtension
+
 // Версии плагинов — один раз здесь, модули подключают без версии
 plugins {
     alias(libs.plugins.kotlin.multiplatform) apply false
@@ -10,6 +13,14 @@ plugins {
     // android не собирается. Quarkus — только в server: он поднимает JAXB до 4, а AGP нужен 2.3
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.kmp.library) apply false
+}
+
+// База зон и kotlinx-datetime должны обращаться к одному экземпляру js-joda/core.
+// Современная база требует core >= 5.7, datetime транзитивно закрепляет старую 3.2.
+plugins.withType<WasmYarnPlugin> {
+    extensions.configure<WasmYarnRootExtension> {
+        resolution("@js-joda/core", libs.versions.jsjodaCore.get())
+    }
 }
 
 // Сквозные тесты (e2e/, ADR 0012): агент через CLI, владелец — PWA в Chromium, стенд — Postgres

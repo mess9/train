@@ -68,19 +68,16 @@
   `ConcurrentModificationException`, если карту поменяли уже после того, как запись получена, —
   JVM это прощает. Цикл, пишущий в ту же карту, веди по снимку `map.map { it.key to it.value }`
   (`Gear.pack`). Падение в композиции гасит весь экран. Поэтому расчёты `core`, которые зовёт
-  экран, гоняй и под Wasm. По умолчанию браузерные тесты выключены; для разового запуска создай
-  `build/enable-wasm-tests.init.gradle`:
-  ```groovy
-  gradle.projectsEvaluated {
-      gradle.rootProject.project(':core').tasks.named('wasmJsBrowserTest') {
-          enabled = true
-          useKarma { useChromeHeadless() }
-      }
-  }
-  ```
-  Затем `./gradlew :core:wasmJsBrowserTest --tests 'train.core.Gear*' --init-script build/enable-wasm-tests.init.gradle`.
+  экран, гоняй и под Wasm. По умолчанию браузерные тесты выключены (в CI нет Chrome).
+  Локально: `./gradlew :core:wasmJsBrowserTest '-Ptrain.browserTests=true' --tests 'train.core.*'`.
+  Только расчёты оборудования — фильтр `--tests 'train.core.Gear*'`.
   Фильтр включает методы, поэтому нужен `*` в конце: без него задача может закончиться успешно
   с пропуском всех тестов. Проверяй число реально выполненных тестов в `core/build/test-results/wasmJsBrowserTest`.
+- Именованные зоны (`TimeZone.of("Asia/Yerevan")`) требуют базы IANA, даже если системная зона
+  браузера уже работает. `core/wasmJsMain/TimeZones.kt` загружает `@js-joda/timezone`, а root
+  `build.gradle.kts` закрепляет единый `@js-joda/core` для базы и kotlinx-datetime. Без resolution
+  они могут получить разные экземпляры библиотеки или несовместимые версии: импорт есть,
+  а именованная зона не находится. Проверки локального дня, дробных смещений и DST — `TimeZoneTest`.
 - Отладка на телефоне, когда превью не воспроизводит баг: временный `<pre>` поверх экрана из
   `js("…")`, кто пишет состояние — `Snapshot.registerGlobalWriteObserver` + `new Error().stack`.
   Имена функций в стеке есть только с `binaryenArgs.add("-g")` у задач `BinaryenExec` в
