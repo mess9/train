@@ -59,13 +59,69 @@ function controls(page, phone) {
     }
     throw new Error(`не виден ${locator}: ${await phone.dump()}`);
   };
-  const enter = async ownKey => {
+  const enterMeasurements = async ownKey => {
     await phone.open(); await phone.fill(page.getByRole('textbox').first(), ownKey, 0); await phone.press('Подключить');
-    await phone.press('Замеры'); await down(phone.button('Сравнить фото')); await phone.press('Сравнить фото');
+    await phone.press('Замеры');
+  };
+  const enter = async ownKey => {
+    await enterMeasurements(ownKey);
+    await down(phone.button('Сравнить фото')); await phone.press('Сравнить фото');
   };
   const slot = (name, date) => page.getByRole('button', { name: `Открыть фото ${name}: ${date}`, exact: true });
-  return { top, down, enter, slot };
+  return { top, down, enterMeasurements, enter, slot };
 }
+
+test('галерея замеров раскрывается на девять фото и прокручивается по месяцам', async ({ page, request }, info) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const f = await setup(page, request);
+  for (let day = 10; day <= 15; day++) {
+    await f.photo(`2026-11-${day}`, 'front', '#245b4b', 'НОЯ');
+    await f.photo(`2026-10-${day}`, 'front', '#41542b', 'ОКТ');
+    await f.photo(`2025-10-${day + 10}`, 'front', '#4b334e', '2025');
+  }
+  const phone = new Phone(page);
+  const { down, enterMeasurements } = controls(page, phone);
+  await enterMeasurements(f.ownKey);
+  const gallery = phone.button('Галерея · 18 фото');
+  const tiles = phone.text(/^\d+ (ноября|октября) · спереди$/);
+  await expect.poll(async () => {
+    const box = await down(gallery);
+    if (box.y < 260) return true;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, 180);
+    return false;
+  }).toBe(true);
+  await expect(tiles).toHaveCount(0);
+  await expect(phone.button('Фото за окт 2025')).toHaveCount(0);
+
+  await phone.tap(gallery);
+  await expect(tiles).toHaveCount(9);
+  const newest = phone.text('15 ноября · спереди');
+  const older = phone.text('10 октября · спереди');
+  await expect(newest).toBeVisible();
+  await expect(older).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('photo-gallery.png') });
+
+  const header = await gallery.boundingBox();
+  const tile = await newest.boundingBox();
+  await page.mouse.move(tile.x + tile.width / 2, tile.y + tile.height / 2);
+  await page.mouse.wheel(0, 125);
+  await expect(older).toBeVisible();
+  expect((await gallery.boundingBox()).y).toBeCloseTo(header.y, 0);
+
+  await phone.press('Фото за окт 2025');
+  const oldestMonth = phone.text('25 октября · спереди');
+  await expect(oldestMonth).toBeVisible();
+  await expect(newest).toHaveCount(0);
+  await phone.tap(oldestMonth);
+  await expect(phone.button('Закрыть')).toBeVisible();
+  await phone.press('Закрыть');
+
+  await phone.tap(gallery);
+  await expect(tiles).toHaveCount(0);
+  await phone.tap(gallery);
+  await expect(oldestMonth).toBeVisible();
+});
 
 test('фото до/после: месяцы, вес, оба слота, календарь, просмотр, удаление и восстановление сети', async ({ page, context, request }, info) => {
   await page.setViewportSize({ width: 375, height: 812 });
@@ -139,10 +195,14 @@ test('фото до/после: одной фотографии недостат
   const f = await setup(page, request);
   const old = await f.photo('2026-10-20', 'front', '#42536b', 'OLD');
   const phone = new Phone(page), c = controls(page, phone);
-  await phone.open(); await phone.fill(page.getByRole('textbox').first(), f.ownKey, 0); await phone.press('Подключить');
-  await phone.press('Замеры');
-  await expect.poll(() => page.getByText('20 октября · спереди', { exact: false }).count()).toBe(1);
+  await c.enterMeasurements(f.ownKey);
+  const gallery = phone.button('Галерея · 1 фото');
+  const tile = phone.text('20 октября · спереди');
+  await c.down(gallery);
+  await expect(tile).toHaveCount(0);
   await expect(phone.button('Сравнить фото')).toHaveCount(0);
+  await phone.tap(gallery);
+  await expect(tile).toBeVisible();
   await f.photo('2026-11-20', 'front', '#375848', 'NEW');
   await page.reload(); await phone.press('Замеры');
   await c.down(phone.button('Сравнить фото'));

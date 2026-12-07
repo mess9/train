@@ -4,29 +4,51 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
@@ -41,6 +63,11 @@ import kotlin.uuid.Uuid
 // Фото прогресса: камера и галерея телефона, лист перед загрузкой, сетка и просмотр
 
 val poses = listOf("front" to "Спереди", "side" to "Сбоку", "back" to "Сзади")
+
+private const val PHOTO_COLUMNS = 3
+private const val GALLERY_ROWS = 3
+private const val PHOTO_ASPECT_RATIO = 0.8f
+private val photoGap = 6.dp
 
 fun poseLabel(pose: String?): String? = pose?.let { p -> poses.firstOrNull { it.first == p }?.second ?: p }
 
@@ -79,12 +106,113 @@ private fun PhotoBtn(icon: Icon, label: String, modifier: Modifier, onClick: () 
 
 /** Миниатюры в сетку по 3; тап — на весь экран. */
 @Composable
-fun PhotoGrid(app: AppState, photos: List<Photo>, columns: Int = 3) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+fun PhotoGrid(app: AppState, photos: List<Photo>, columns: Int = PHOTO_COLUMNS) {
+    Column(verticalArrangement = Arrangement.spacedBy(photoGap)) {
         photos.chunked(columns).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(photoGap)) {
                 row.forEach { PhotoTile(app, it, Modifier.weight(1f)) }
                 repeat(columns - row.size) { Box(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/** Галерея замеров: три ряда с собственной прокруткой, справа — переходы к месяцам съёмки. */
+@Composable
+fun PhotoGallery(app: AppState, photos: List<Photo>) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val grid = rememberLazyGridState()
+    val galleryWidth = Modifier.widthIn(max = 420.dp).fillMaxWidth()
+    Row(
+        galleryWidth.clip(RoundedCornerShape(14.dp)).background(C.Card)
+            .tap { expanded = !expanded }
+            .semantics {
+                role = Role.Button
+                stateDescription = if (expanded) "Развёрнуто" else "Свёрнуто"
+            }.padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Ico(Icon.Image, 20.dp, C.Lime)
+        Txt("Галерея · ${photos.size} фото", T.strong, Modifier.weight(1f))
+        Ico(if (expanded) Icon.Up else Icon.Down, 18.dp, C.Muted)
+    }
+    if (!expanded) return
+
+    val months = remember(photos) {
+        buildList<PhotoMonth> {
+            photos.forEachIndexed { index, photo ->
+                val date = photo.takenAt.date()
+                val month = LocalDate(date.year, date.month, 1)
+                if (lastOrNull()?.date != month) add(PhotoMonth(month, index))
+            }
+        }
+    }
+    val showTimeline = photos.size > PHOTO_COLUMNS * GALLERY_ROWS && months.size > 1
+    val timelineWidth = 52.dp
+    val timelineGap = 8.dp
+    Gap(8.dp)
+    BoxWithConstraints(galleryWidth) {
+        val gridWidth = if (showTimeline) maxWidth - timelineWidth - timelineGap else maxWidth
+        val tileHeight = (gridWidth - photoGap * (PHOTO_COLUMNS - 1)) / PHOTO_COLUMNS / PHOTO_ASPECT_RATIO
+        val rows = ((photos.lastIndex / PHOTO_COLUMNS) + 1).coerceAtMost(GALLERY_ROWS)
+        Row(
+            Modifier.fillMaxWidth().height(tileHeight * rows + photoGap * (rows - 1)),
+            horizontalArrangement = Arrangement.spacedBy(timelineGap),
+        ) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(PHOTO_COLUMNS),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                state = grid,
+                horizontalArrangement = Arrangement.spacedBy(photoGap),
+                verticalArrangement = Arrangement.spacedBy(photoGap),
+            ) {
+                items(photos, key = { it.id.toString() }) { PhotoTile(app, it, Modifier) }
+            }
+            if (showTimeline) PhotoTimeline(months, grid, Modifier.width(timelineWidth).fillMaxHeight())
+        }
+    }
+}
+
+private data class PhotoMonth(val date: LocalDate, val firstPhoto: Int)
+
+@Composable
+private fun PhotoTimeline(months: List<PhotoMonth>, grid: LazyGridState, modifier: Modifier) {
+    val scope = rememberCoroutineScope()
+    val timeline = rememberLazyListState()
+    val visibleMonths by remember(months, grid) {
+        derivedStateOf {
+            val first = grid.firstVisibleItemIndex
+            val last = grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: first
+            months.indexOfLast { it.firstPhoto <= first }..months.indexOfLast { it.firstPhoto <= last }
+        }
+    }
+    LaunchedEffect(visibleMonths) {
+        if (timeline.layoutInfo.visibleItemsInfo.none { it.index in visibleMonths }) {
+            timeline.scrollToItem(visibleMonths.first)
+        }
+    }
+    LazyColumn(
+        modifier.clip(RoundedCornerShape(10.dp)).background(C.Card),
+        state = timeline,
+    ) {
+        itemsIndexed(months, key = { _, month -> month.date.toString() }) { index, month ->
+            val visible = index in visibleMonths
+            val label = month.date.monthAlone()
+            Column(
+                Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(10.dp))
+                    .background(if (visible) C.Field else C.Card)
+                    .tap { scope.launch { grid.scrollToItem(month.firstPhoto) } }
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Фото за $label ${month.date.year}"
+                        if (visible) stateDescription = "Виден в галерее"
+                    },
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Txt(label, ts(12.sp, if (visible) C.Lime else C.Soft, FontWeight.SemiBold))
+                Txt(month.date.year.toString(), T.small)
             }
         }
     }
@@ -94,7 +222,7 @@ fun PhotoGrid(app: AppState, photos: List<Photo>, columns: Int = 3) {
 private fun PhotoTile(app: AppState, photo: Photo, modifier: Modifier) {
     LaunchedEffect(photo.id) { app.progress.thumb(photo.id) }
     val img = app.progress.thumbs[photo.id]
-    Box(modifier.aspectRatio(0.8f).clip(RoundedCornerShape(10.dp)).background(C.Field).tap { app.progress.open(photo.id) }) {
+    Box(modifier.aspectRatio(PHOTO_ASPECT_RATIO).clip(RoundedCornerShape(10.dp)).background(C.Field).tap { app.progress.open(photo.id) }) {
         if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Ico(Icon.Image, 24.dp, C.Faint) }
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0x99000000)).padding(horizontal = 6.dp, vertical = 3.dp)) {

@@ -158,7 +158,7 @@ fun Measurements(app: AppState) {
             Gap(10.dp)
         }
         when {
-            photos.isNotEmpty() -> PhotoGrid(app, photos)
+            photos.isNotEmpty() -> PhotoGallery(app, photos)
             app.progress.photosLoaded -> Txt("Фото ещё нет. Снимок из галереи можно отнести к прошлому дню", T.meta)
             app.link != Link.ONLINE -> Txt("Фото хранятся на сервере — покажу, когда будет связь", T.meta)
         }
