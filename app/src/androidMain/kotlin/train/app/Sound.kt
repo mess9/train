@@ -11,7 +11,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Сигнал конца отдыха — тот же «щёлк-дзынь», что у PWA (`beep` в index.html): удар — короткий шум
+ * Звуки таймера и секундомера. Сигнал конца отдыха — тот же «щёлк-дзынь», что у PWA: удар — короткий шум
  * через полосу, звон — негармоничные обертоны стальной пластинки. Там его собирает Web Audio,
  * здесь — те же формулы в PCM один раз; компрессор заменён поджатием пиков и нормировкой.
  */
@@ -19,10 +19,15 @@ internal object Sound {
     private const val RATE = 44100
 
     private val pcm: ShortArray by lazy { render() }
+    private val tick by lazy { renderTick(1600) }
+    private val tock by lazy { renderTick(1100) }
 
-    fun beep() {
+    fun beep() = play(pcm)
+
+    fun stopwatchTick(high: Boolean) = play(if (high) tick else tock)
+
+    private fun play(data: ShortArray) {
         runCatching {
-            val data = pcm
             val track = AudioTrack.Builder()
                 // Как звук страницы у PWA — громкость медиа
                 .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
@@ -35,6 +40,13 @@ internal object Sound {
             AndroidHost.main.postDelayed({ track.release() }, data.size * 1000L / RATE + 300)
         }
     }
+
+    private fun renderTick(pitch: Int): ShortArray =
+        ShortArray(RATE * 25 / 1000) { i ->
+            val t = i.toDouble() / RATE
+            val gain = 0.22 * (0.001 / 0.22).pow(t / 0.025)
+            (sin(2 * PI * pitch * t) * gain * Short.MAX_VALUE).toInt().toShort()
+        }
 
     private fun render(): ShortArray {
         val out = FloatArray((RATE * 0.45).toInt())

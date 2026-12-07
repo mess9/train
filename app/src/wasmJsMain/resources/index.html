@@ -84,7 +84,7 @@
         delete gifs[id];
       }
 
-      // Звук конца отдыха. Браузер даёт играть звук только после жеста пользователя: контекст
+      // Звуки таймера и секундомера. Браузер даёт играть звук только после жеста пользователя: контекст
       // создаём и будим на первом касании, а сигнал потом звучит и без касания
       let audio = null;
       function unlockAudio() {
@@ -143,6 +143,21 @@
           const t0 = audio.currentTime + 0.02;
           clack(t0, 1250, 0.8);       // взвод
           clack(t0 + 0.09, 1900, 1);  // щелчок со звоном
+        } catch (e) {}
+      }
+
+      // Короткие щелчки разной высоты на крайних точках маятника.
+      function stopwatchTick(high) {
+        if (audio?.state !== 'running') return;
+        try {
+          const t = audio.currentTime;
+          const o = audio.createOscillator(), g = audio.createGain();
+          o.frequency.value = high ? 1600 : 1100;
+          g.gain.setValueAtTime(0.22, t);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.025);
+          o.connect(g).connect(audio.destination);
+          o.start(t);
+          o.stop(t + 0.025);
         } catch (e) {}
       }
 
@@ -227,7 +242,7 @@
       function takeDate() { const d = date; date = ''; return d; }
 
       return {
-        lock: '?', wake, showGif, hideGif, beep, keyboard,
+        lock: '?', wake, showGif, hideGif, beep, stopwatchTick, keyboard,
         pickPhoto, usePhoto, photoReset, get photo() { return photo; }, pickDate, takeDate,
       };
     })();

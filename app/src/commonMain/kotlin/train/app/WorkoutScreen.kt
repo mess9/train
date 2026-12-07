@@ -1,5 +1,6 @@
 package train.app
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -313,7 +314,7 @@ fun WorkoutScreen(app: AppState) {
 
         when (val sh = sheet) {
             null -> {}
-            WSheet.Tools -> Sheet({ sheet = null }) { ToolsSheet(app, now) }
+            WSheet.Tools -> Sheet({ sheet = null }) { ToolsSheet(app) }
             is WSheet.Menu -> {
                 val b = s.block(sh.blockId)
                 val item = b?.items?.firstOrNull { it.id == sh.itemId }
@@ -754,7 +755,7 @@ private fun RestBar(app: AppState, rest: RestTimer, now: Instant) {
 }
 
 @Composable
-private fun ToolsSheet(app: AppState, now: Instant) {
+private fun ToolsSheet(app: AppState) {
     val t = app.tools
     val presets = app.timerPresets
     // Нетронутый таймер стоит на 1:30 из кода; у своих времён его может не быть — ближайшее из них
@@ -776,6 +777,18 @@ private fun ToolsSheet(app: AppState, now: Instant) {
     }
     val big = ts(64.sp, weight = FontWeight.Bold)
     if (t.tab == 0) {
+        val until = t.timerUntil
+        var now by remember(until) { mutableStateOf(Clock.System.now()) }
+        LaunchedEffect(until) {
+            if (until == null) return@LaunchedEffect
+            while (true) {
+                now = Clock.System.now()
+                val left = t.timerLeftMs(now)
+                if (left == 0L) break
+                // Цифра меняется на целой секунде относительно дедлайна.
+                delay((left - 1) % 1000 + 1)
+            }
+        }
         val running = t.timerRunning
         val leftMs = t.timerLeftMs(now)
         val finished = t.timerFinished(now)
@@ -796,18 +809,56 @@ private fun ToolsSheet(app: AppState, now: Instant) {
             Btn("+15 с", { app.tools = t.timerShift(15, Clock.System.now()) }, kind = Kind.Ghost)
         }
     } else {
-        // Пока идёт — каждый кадр: маятник плавный, цифра меняется на крайней точке маха
-        var frame by remember { mutableStateOf(now) }
-        if (t.swStart != null) LaunchedEffect(t.swStart) { while (true) withFrameMillis { frame = Clock.System.now() } }
-        val ms = t.stopwatchMs(maxOf(frame, now))
-        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-            Pendulum(ms, Modifier.size(84.dp, 80.dp))
-            Txt(mmss(ms.milliseconds), big)
+        Stopwatch(app)
+    }
+}
+
+private const val PENDULUM_REST_ANGLE = 0.6f
+private const val PENDULUM_RETURN_MS = 400L
+
+private data class PendulumReturn(val since: Instant, val offset: Float) {
+    fun offsetAt(now: Instant): Float {
+        val progress = ((now - since).inWholeMilliseconds.toFloat() / PENDULUM_RETURN_MS).coerceIn(0f, 1f)
+        return offset * (1f - FastOutSlowInEasing.transform(progress))
+    }
+}
+
+@Composable
+private fun Stopwatch(app: AppState) {
+    val t = app.tools
+    val start = t.swStart
+    var returning by remember { mutableStateOf<PendulumReturn?>(null) }
+    val reset = returning
+    // Новый запуск берёт свежий отсчёт и после паузы сохраняет фазу маятника.
+    var frame by remember(start, reset) { mutableStateOf(Clock.System.now()) }
+    LaunchedEffect(start, reset) {
+        var second = t.stopwatchMs(frame) / 1000
+        while (start != null || reset != null) {
+            withFrameMillis { frame = Clock.System.now() }
+            if (app.tools.swStart != start || returning != reset) break
+            if (reset != null && frame - reset.since >= PENDULUM_RETURN_MS.milliseconds) {
+                returning = null
+            }
+            if (start == null && returning == null) break
+            val next = t.stopwatchMs(frame) / 1000
+            // При пропуске кадров звучит один щелчок на текущей секунде.
+            if (start != null && next > second) stopwatchTick(high = next % 2 == 0L)
+            second = next
+            if (returning != reset) break
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-            Btn("Сброс", { app.tools = t.stopwatchReset() }, kind = Kind.Ghost)
-            Btn(if (t.swStart != null) "Стоп" else "Старт", { app.tools = t.stopwatchToggle(Clock.System.now()) }, Modifier.widthIn(min = 140.dp))
-        }
+    }
+    val ms = t.stopwatchMs(frame)
+    val angle = (cos(PI * ms / 1000.0) * PENDULUM_REST_ANGLE).toFloat() + (reset?.offsetAt(frame) ?: 0f)
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+        Pendulum(angle, Modifier.size(84.dp, 80.dp))
+        Txt(mmss(ms.milliseconds), ts(64.sp, weight = FontWeight.Bold))
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+        Btn("Сброс", {
+            returning = PendulumReturn(Clock.System.now(), angle - PENDULUM_REST_ANGLE)
+            app.tools = t.stopwatchReset()
+        }, kind = Kind.Ghost)
+        Btn(if (start != null) "Стоп" else "Старт", { app.tools = t.stopwatchToggle(Clock.System.now()) }, Modifier.widthIn(min = 140.dp))
     }
 }
 
@@ -816,18 +867,17 @@ private fun ToolsSheet(app: AppState, now: Instant) {
  * сторону, как перед отпусканием.
  */
 @Composable
-private fun Pendulum(ms: Long, modifier: Modifier) {
+private fun Pendulum(angle: Float, modifier: Modifier) {
     val rod = C.Muted
     val rail = C.Border
     val bob = C.Lime
     Canvas(modifier) {
-        val a = (cos(PI * ms / 1000.0) * 0.6).toFloat()
         val cx = size.width / 2
         val top = 3.dp.toPx()
         val r = 9.dp.toPx()
         val len = size.height - top - r - 2.dp.toPx()
         drawLine(rail, Offset(cx - 14.dp.toPx(), top), Offset(cx + 14.dp.toPx(), top), 4.dp.toPx(), StrokeCap.Round)
-        val end = Offset(cx + sin(a) * len, top + cos(a) * len)
+        val end = Offset(cx + sin(angle) * len, top + cos(angle) * len)
         drawLine(rod, Offset(cx, top), end, 2.5.dp.toPx(), StrokeCap.Round)
         drawCircle(bob, r, end)
     }

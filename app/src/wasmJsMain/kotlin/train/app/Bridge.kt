@@ -40,6 +40,7 @@ private fun pulse(a: Int, pause: Int, b: Int): Unit = js("navigator.vibrate && n
 
 /** Web Audio; звук разблокирован первым касанием (index.html). */
 actual fun beep(): Unit = js("window.bridge.beep()")
+actual fun stopwatchTick(high: Boolean): Unit = js("window.bridge.stopwatchTick(high)")
 
 /** Браузер управляет только своим звуком: чужой плеер ему не виден. */
 actual val mediaKeys: Boolean = false
