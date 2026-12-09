@@ -23,9 +23,10 @@
 
 ## Чего CLI не умеет
 
-`gym api METHOD /путь [файл] [--sync]` — любой эндпоинт с ключом из конфига. Исправить подход:
-`gym workout get <id> --json` → правка подхода в файле → `gym api PUT /workouts/<id>/sets/<setId>
-set.json --sync`; в корзину — `deleted: true` в тренировке (`/workouts/<id>`); `DELETE` стирает
+`gym api METHOD путь [файл] [--sync]` — любой эндпоинт с ключом из конфига; путь — без ведущего `/`:
+Git Bash превращает `/profile` в `C:/Program Files/Git/profile`, и сервер отвечает 404. Исправить подход:
+`gym workout get <id> --json` → правка подхода в файле → `gym api PUT workouts/<id>/sets/<setId>
+set.json --sync`; в корзину — `deleted: true` в тренировке (`workouts/<id>`); `DELETE` стирает
 насовсем.
 
 ## Фото

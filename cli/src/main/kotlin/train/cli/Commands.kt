@@ -197,13 +197,13 @@ class ApiCmd : ApiCommand(
     "api",
     """
     Любой запрос к API с ключом и заголовками из конфига — то, для чего нет команды. Путь — после /api:
-    `gym api GET /workouts/<id>`, `gym api PUT /workouts/<id>/sets/<setId> set.json --sync`. Тело — файл JSON
+    `gym api GET workouts/<id>`, `gym api PUT workouts/<id>/sets/<setId> set.json --sync`. Тело — файл JSON
     или - (stdin), ответ — как прислал сервер. --sync — тело это запись синхронизации, как её отдаёт сервер
     (тренировка, подход, замер): обернуть в {data, baseRev: её rev, opId: новый}.
     """.trimIndent(),
 ) {
     private val method by argument(help = "GET, PUT, POST, PATCH, DELETE")
-    private val path by argument(help = "путь после /api, например /workouts/<id>")
+    private val path by argument(help = "путь после /api без ведущего /, например workouts/<id>")
     private val file by argument(help = "файл JSON или - для stdin").optional()
     private val sync by option("--sync", help = "обернуть запись в {data, baseRev, opId}").flag()
 
