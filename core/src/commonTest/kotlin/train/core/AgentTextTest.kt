@@ -112,16 +112,17 @@ class AgentTextTest {
         val id = newId()
         val old = newId()
         val next = newId()
+        val other = newId()
         val j = JournalEntry(
             id, LocalDate(2026, 11, 11), "держать 15 кг\nдо 12 повторов", "11.11 два рабочих ✕ на 12-м", "три подхода ✓ подряд",
-            exerciseIds = listOf(ex.id), revises = old, revisedBy = next, createdAt = T0,
+            exerciseIds = listOf(ex.id), revises = listOf(old, other), revisedBy = next, createdAt = T0,
         )
         assertEquals(
             """
             11.11.2026 [Жим] (пересмотрено) решение: «держать 15 кг / до 12 повторов»
               почему: «11.11 два рабочих ✕ на 12-м»
               пересмотр: «три подхода ✓ подряд»
-              id $id · пересматривает $old · пересмотрено записью $next
+              id $id · пересматривает $old, $other · пересмотрено записью $next
             """.trimIndent(),
             listOf(j).toText { if (it == ex.id) "Жим" else null },
         )

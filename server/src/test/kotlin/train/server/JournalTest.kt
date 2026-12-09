@@ -53,17 +53,17 @@ class JournalTest {
             api.put<JournalPut, ApiError>("/api/journal/${newId()}", bad, status = 400)
         }
         api.put<JournalPut, ApiError>("/api/journal/${newId()}", put.copy(workoutId = newId()), status = 400)
-        api.put<JournalPut, ApiError>("/api/journal/${newId()}", put.copy(revises = newId()), status = 400)
-        api.put<JournalPut, ApiError>("/api/journal/$id", put.copy(revises = id), status = 400)
+        api.put<JournalPut, ApiError>("/api/journal/${newId()}", put.copy(revises = listOf(newId())), status = 400)
+        api.put<JournalPut, ApiError>("/api/journal/$id", put.copy(revises = listOf(id)), status = 400)
         // Чужая запись не видна, не перезаписывается и не пересматривается
         val other = users.newApi()
         assertEquals(404, other.status("/api/journal/$id"))
         other.put<JournalPut, ApiError>("/api/journal/$id", JournalPut(w.date!!, "чужое", "r", "v"), status = 404)
-        other.put<JournalPut, ApiError>("/api/journal/${newId()}", JournalPut(w.date!!, "чужое", "r", "v", revises = id), status = 400)
+        other.put<JournalPut, ApiError>("/api/journal/${newId()}", JournalPut(w.date!!, "чужое", "r", "v", revises = listOf(id)), status = 400)
 
         // Пересмотр — новая запись; старая уходит из действующих
         val next = newId()
-        api.put<JournalPut, JournalEntry>("/api/journal/$next", put.copy(decision = "42 кг", revises = id))
+        api.put<JournalPut, JournalEntry>("/api/journal/$next", put.copy(decision = "42 кг", revises = listOf(id)))
         assertEquals(next, api.get<JournalEntry>("/api/journal/$id").revisedBy)
         assertEquals(setOf(next), api.get<List<JournalEntry>>("/api/journal?active=true&exercise=${bench.id}").map { it.id }.toSet())
         // Пересмотр в корзине — решение снова действует
@@ -81,7 +81,39 @@ class JournalTest {
         api.spec().delete("/api/journal/$id").then().statusCode(204)
         assertEquals(1, api.post<Unit, Purged>("/api/trash/purge", Unit).journal)
         assertEquals(404, api.status("/api/journal/$id"))
-        assertNull(api.get<JournalEntry>("/api/journal/$next").revises)
+        assertEquals(emptyList<Any>(), api.get<JournalEntry>("/api/journal/$next").revises)
+    }
+
+    /** Одна запись закрывает несколько решений; клиент до списка шлёт `revises` одним id. */
+    @Test
+    fun journalRevisesMany() {
+        val api = users.newApi()
+        val day = kotlinx.datetime.LocalDate(2026, 11, 11)
+        val a = newId()
+        val b = newId()
+        val keep = newId()
+        for (id in listOf(a, b, keep)) api.put<JournalPut, JournalEntry>("/api/journal/$id", JournalPut(day, "решение $id", "r", "v"))
+        val close = newId()
+        val e = api.put<JournalPut, JournalEntry>("/api/journal/$close", JournalPut(day, "закрыть", "r", "v", revises = listOf(a, b, a)))
+        assertEquals(listOf(a, b), e.revises)
+        assertEquals(listOf(close, close, null), listOf(a, b, keep).map { api.get<JournalEntry>("/api/journal/$it").revisedBy })
+        assertEquals(setOf(close, keep), api.get<List<JournalEntry>>("/api/journal?active=true").map { it.id }.toSet())
+
+        // Старый клиент: одиночный id и null
+        val legacy = newId()
+        api.spec().contentType("application/json")
+            .body("""{"date":"$day","decision":"старый","reason":"r","review":"v","revises":"$keep"}""")
+            .put("/api/journal/$legacy").then().statusCode(200)
+        assertEquals(legacy, api.get<JournalEntry>("/api/journal/$keep").revisedBy)
+        api.spec().contentType("application/json")
+            .body("""{"date":"$day","decision":"старый","reason":"r","review":"v","revises":null}""")
+            .put("/api/journal/$legacy").then().statusCode(200)
+        assertNull(api.get<JournalEntry>("/api/journal/$keep").revisedBy)
+
+        // Окончательное удаление вычищает ссылку, остальные остаются
+        api.spec().delete("/api/journal/$a").then().statusCode(204)
+        api.post<Unit, Purged>("/api/trash/purge", Unit)
+        assertEquals(listOf(b), api.get<JournalEntry>("/api/journal/$close").revises)
     }
 
     @Test

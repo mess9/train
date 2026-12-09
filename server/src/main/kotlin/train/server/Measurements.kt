@@ -126,6 +126,12 @@ class TrashResource(private val db: Db, private val user: CurrentUser, private v
     @Transactional
     fun purge(): Purged {
         val journal = db.update("delete from journal_entry where user_id = ? and deleted_at is not null", user.id)
+        // У ссылок пересмотра нет внешнего ключа (V6): удалённые записи вычищаются из них здесь
+        db.update(
+            "update journal_entry j set revises = array(select x from unnest(j.revises) x where exists (select 1 from journal_entry e where e.id = x)) " +
+                "where j.user_id = ? and cardinality(j.revises) > 0",
+            user.id,
+        )
         val measurements = db.update("delete from measurement where user_id = ? and deleted", user.id)
         val workouts = db.update("delete from workout where user_id = ? and deleted", user.id)
         val plans = db.update("delete from plan where user_id = ? and deleted_at is not null", user.id)

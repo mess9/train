@@ -284,7 +284,7 @@ fun List<JournalEntry>.toText(names: (Uuid) -> String? = { null }): String = joi
     }
     val links = listOfNotNull(
         "id ${j.id}",
-        j.revises?.let { "пересматривает $it" },
+        j.revises.takeIf { it.isNotEmpty() }?.let { "пересматривает ${it.joinToString(", ")}" },
         j.revisedBy?.let { "пересмотрено записью $it" },
         j.workoutId?.let { "тренировка $it" },
         j.planId?.let { "план $it" },

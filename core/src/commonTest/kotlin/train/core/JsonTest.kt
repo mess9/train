@@ -17,6 +17,20 @@ class JsonTest {
     }
 
     @Test
+    fun journalRevisesReadsLegacySingleId() {
+        val a = "019a4a2e-0000-7000-8000-000000000001"
+        val b = "019a4a2e-0000-7000-8000-000000000002"
+        fun revises(v: String) = decodeStrict(JournalPut.serializer(), """{"date":"2026-11-04","decision":"d","reason":"r","review":"v"$v}""").revises
+        assertEquals(listOf(kotlin.uuid.Uuid.parse(a)), revises(",\"revises\":\"$a\""))
+        assertEquals(listOf(a, b).map { kotlin.uuid.Uuid.parse(it) }, revises(",\"revises\":[\"$a\",\"$b\"]"))
+        assertEquals(emptyList(), revises(",\"revises\":null"))
+        assertEquals(emptyList(), revises(""))
+        val put = JournalPut(LocalDate(2026, 11, 4), "d", "r", "v", revises = listOf(kotlin.uuid.Uuid.parse(a)))
+        assertTrue(TrainJson.encodeToString(JournalPut.serializer(), put).contains(""""revises":["$a"]"""))
+        assertFalse("revises" in TrainJson.encodeToString(JournalPut.serializer(), put.copy(revises = emptyList())))
+    }
+
+    @Test
     fun strictNamesUnknownFieldWithPath() {
         val json = """{"date":"2026-11-04","body":{"blocks":[{"items":[
             {"exerciseId":"019a4a2e-0000-7000-8000-000000000001","sets":[{"weight":10,"reps":20}]}]}]}}"""

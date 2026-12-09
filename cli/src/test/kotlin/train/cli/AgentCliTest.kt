@@ -101,7 +101,7 @@ class AgentCliTest {
             if (req.method == HttpMethod.Put) {
                 val put = TrainJson.decodeFromString(JournalPut.serializer(), (req.body as TextContent).text)
                 assertEquals(listOf("держать 40 кг", "два ✕ на 10-м", "три ✓ подряд"), listOf(put.decision, put.reason, put.review))
-                assertEquals(old, put.revises)
+                assertEquals(listOf(old), put.revises)
                 entry(put, kotlin.uuid.Uuid.parse(req.url.encodedPath.substringAfterLast('/')))
             } else TrainJson.encodeToString(Exercise.serializer(), bench)
         }
@@ -195,7 +195,7 @@ class AgentCliTest {
         val old = newId()
         val live = newId()
         val entries = listOf(
-            JournalEntry(live, LocalDate(2026, 11, 12), "держать 45 кг", "три ✓", "два ✕", exerciseIds = listOf(bench.id), revises = old, createdAt = Instant.parse("2026-11-12T12:00:00Z")),
+            JournalEntry(live, LocalDate(2026, 11, 12), "держать 45 кг", "три ✓", "два ✕", exerciseIds = listOf(bench.id), revises = listOf(old), createdAt = Instant.parse("2026-11-12T12:00:00Z")),
             JournalEntry(old, LocalDate(2026, 11, 11), "держать 40 кг", "два ✕ на 10-м", "три ✓ подряд", exerciseIds = listOf(bench.id), revisedBy = live, createdAt = Instant.parse("2026-11-11T12:00:00Z")),
         )
         val r = run("brief") { req ->

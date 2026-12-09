@@ -145,12 +145,12 @@ class HealthUnexclude : ApiCommand("unexclude", "Снять исключение
 class JournalAdd : TextCommand(
     "add",
     "Записать решение: что решено, почему и когда пересмотреть — все три обязательны. Решение не переписывают: " +
-        "пересмотр — новая запись с --revises; --id — только исправить опечатку",
+        "пересмотр — новая запись с --revises (можно несколько: одна запись закрывает все отработавшие); --id — только исправить опечатку",
 ) {
     private val decision by option("--decision", help = "что решено").required()
     private val reason by option("--reason", help = "почему: цифры, оценки, слова владельца, правило профиля").required()
     private val review by option("--review", help = "когда пересмотреть: условие по факту или дата").required()
-    private val revises by option("--revises", help = "id решения, которое эта запись пересматривает").uuid()
+    private val revises by option("--revises", help = "id решения, которое эта запись пересматривает; можно несколько").uuid().multiple()
     private val date by option("--date", help = "день решения, по умолчанию сегодня").date()
     private val workout by option("--workout", help = "разобранная тренировка").uuid()
     private val plan by option("--plan", help = "план, к которому решение").uuid()

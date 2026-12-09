@@ -25,7 +25,7 @@ private const val PROGRAM_DAYS = 30
 
 /** Последняя живая запись, которая пересматривает запись `j`. */
 private const val REVISED_BY =
-    "(select r.id from journal_entry r where r.revises = j.id and r.deleted_at is null order by r.created_at desc limit 1)"
+    "(select r.id from journal_entry r where r.revises @> array[j.id] and r.deleted_at is null order by r.created_at desc limit 1)"
 
 /** Записи журнала с вычисленным `revised_by`; алиас таблицы — `j`. */
 const val JOURNAL_SELECT = "select j.*, $REVISED_BY as revised_by from journal_entry j"
@@ -33,7 +33,7 @@ const val JOURNAL_SELECT = "select j.*, $REVISED_BY as revised_by from journal_e
 /**
  * Журнал тренера (ADR 0014): решение, обоснование, условие пересмотра. Создание — `PUT` с id от
  * клиента: повтор не дублирует запись; тот же id — исправить опечатку. Решение не переписывают:
- * пересмотр — новая запись с `revises`. Удаление — в корзину.
+ * пересмотр — новая запись с `revises`, одна может закрыть несколько решений. Удаление — в корзину.
  */
 @Path("$API_PREFIX/journal")
 class JournalResource(private val db: Db, private val user: CurrentUser) {
@@ -69,7 +69,7 @@ class JournalResource(private val db: Db, private val user: CurrentUser) {
 
     /**
      * Создать запись или исправить опечатку в ней; день создания остаётся прежним. Решение,
-     * обоснование и условие пересмотра обязательны; `revises` — своя запись, не эта же.
+     * обоснование и условие пересмотра обязательны; `revises` — свои записи, не эта же.
      */
     @PUT
     @Path("{id}")
@@ -81,7 +81,8 @@ class JournalResource(private val db: Db, private val user: CurrentUser) {
         val review = body.review.required("условия пересмотра")
         body.workoutId?.let { own("workout", it, "нет тренировки $it") }
         body.planId?.let { own("plan", it, "нет плана $it") }
-        body.revises?.let {
+        val revises = body.revises.distinct()
+        revises.forEach {
             if (it == entryId) throw badRequest("запись не пересматривает саму себя")
             own("journal_entry", it, "нет записи журнала $it")
         }
@@ -91,11 +92,11 @@ class JournalResource(private val db: Db, private val user: CurrentUser) {
         if (owner == null) db.update(
             "insert into journal_entry (id, user_id, date, decision, reason, review, workout_id, plan_id, exercise_ids, revises) " +
                 "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            entryId, user.id, body.date, decision, reason, review, body.workoutId, body.planId, exercises, body.revises,
+            entryId, user.id, body.date, decision, reason, review, body.workoutId, body.planId, exercises, UuidList(revises),
         ) else db.update(
             "update journal_entry set date = ?, decision = ?, reason = ?, review = ?, workout_id = ?, plan_id = ?, " +
                 "exercise_ids = ?, revises = ?, deleted_at = null where id = ?",
-            body.date, decision, reason, review, body.workoutId, body.planId, exercises, body.revises, entryId,
+            body.date, decision, reason, review, body.workoutId, body.planId, exercises, UuidList(revises), entryId,
         )
         return find(entryId)!!
     }
@@ -196,7 +197,7 @@ fun Row.journalEntry() = JournalEntry(
     workoutId = uuid("workout_id"),
     planId = uuid("plan_id"),
     exerciseIds = uuids("exercise_ids"),
-    revises = uuid("revises"),
+    revises = uuids("revises"),
     revisedBy = uuid("revised_by"),
     createdAt = instantReq("created_at"),
     deletedAt = instant("deleted_at"),
