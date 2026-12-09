@@ -179,10 +179,12 @@ class AgentCliTest {
             }
         }
         assertEquals(0, r.statusCode, r.stderr)
-        assertTrue(r.stdout.startsWith("## профиль\nоборудование: гантели до 15 кг\n\n## планы\n—"), r.stdout)
+        // Легенда — в самом выводе; под каждым заголовком — строка «> …» о том, как читать раздел
+        assertTrue(r.stdout.startsWith("## легенда\nОценки:"), r.stdout)
+        assertTrue("\nоборудование: гантели до 15 кг\n\n## планы с недели назад\n> overdue" in r.stdout, r.stdout)
         // Старый сервер без /health — раздел есть, brief не падает
-        assertTrue("## сон и восстановление за 28 дн.\nсервер не отдал данные сна" in r.stdout, r.stdout)
-        val order = listOf("## журнал", "## программа сейчас — последний факт | план | действующее решение\n—", "## недели",
+        assertTrue("дольше — gym health days --days 60\nсервер не отдал данные сна" in r.stdout, r.stdout)
+        val order = listOf("## профиль\n> ", "## журнал", "## программа сейчас", "для закрытия\n—", "## недели",
             "## тренировки: последняя и неразобранные", "## история упражнений программы за 30 дн.").map { r.stdout.indexOf(it) }
         assertTrue(order.all { it >= 0 } && order == order.sorted(), r.stdout)
         assertEquals(
@@ -243,7 +245,7 @@ class AgentCliTest {
         }
         assertEquals(0, r.statusCode, r.stderr)
         assertTrue(
-            "## программа сейчас — последний факт | план | действующее решение\n" +
+            "готовые --revises для закрытия\n" +
                 "Жим ♥ 11.11: 11.11 45кг: 10✓ | план сб 14.11: 45кг 8–10 r2 | решение 12.11: «держать 45 кг»\n" +
                 "Планка: не делал | план сб 14.11: 30с | решения нет\n\n## недели" in r.stdout,
             r.stdout,

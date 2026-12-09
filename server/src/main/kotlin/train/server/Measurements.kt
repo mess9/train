@@ -96,8 +96,10 @@ class ProfileResource(private val db: Db, private val user: CurrentUser) {
             throw badRequest("timerPresets — до $MAX_TIMER_PRESETS разных секунд по возрастанию, от 1 до $MAX_TIMER_PRESET_SEC")
         }
         body.gear?.problems()?.takeIf { it.isNotEmpty() }?.let { throw badRequest("gear: " + it.joinToString("; ")) }
-        // Без gear — набор гантелей прежний: приложение старой версии его не знает и не должно стереть (ADR 0017)
-        val saved = if (body.gear != null) body else body.copy(gear = get().gear)
+        body.baskets?.problems()?.takeIf { it.isNotEmpty() }?.let { throw badRequest("baskets: " + it.joinToString("; ")) }
+        // Без gear и baskets — прежние: приложение старой версии их не знает и не должно стереть (ADR 0017, 0018)
+        val old by lazy { get() }
+        val saved = body.copy(gear = body.gear ?: old.gear, baskets = body.baskets ?: old.baskets)
         db.update("update app_user set profile = cast(? as jsonb) where id = ?", Json.of(Profile.serializer(), saved), user.id)
         return saved
     }

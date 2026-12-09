@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import train.core.ApiError
 import train.core.BODYWEIGHT
+import train.core.Basket
 import train.core.Comparison
 import train.core.Exercise
 import train.core.Gear
@@ -341,6 +342,14 @@ class ApiTest {
         assertEquals(p.copy(vibration = false, gear = gear), api.get<Profile>("/api/profile"))
         val bad = gear.copy(plates = listOf(Plate("1,25", 0.0, 20.0, 4)))
         assertEquals(400, api.spec().body(TrainJson.encodeToString(Profile.serializer(), p.copy(gear = bad))).put("/api/profile").statusCode)
+
+        // Корзины — так же: без них прежние, упражнение в двух корзинах — 400
+        val legs = newId()
+        val baskets = listOf(Basket("ноги", listOf(legs)), Basket("связка", emptyList(), even = false))
+        api.put<_, Profile>("/api/profile", p.copy(baskets = baskets))
+        assertEquals(baskets, api.put<_, Profile>("/api/profile", p).baskets)
+        val twice = listOf(Basket("ноги", listOf(legs)), Basket("кор", listOf(legs)))
+        assertEquals(400, api.spec().body(TrainJson.encodeToString(Profile.serializer(), p.copy(baskets = twice))).put("/api/profile").statusCode)
 
         val bench = api.exercise()
         val plan = api.plan(bench)

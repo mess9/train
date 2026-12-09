@@ -16,6 +16,7 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.json.jsonObject
+import train.core.Exercise
 import train.core.KeyCreated
 import train.core.Photo
 import train.core.User
@@ -33,6 +34,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Instant
+import kotlin.uuid.Uuid
 
 class CliTest {
     private val requests = mutableListOf<HttpRequestData>()
@@ -60,14 +62,25 @@ class CliTest {
 
     private val plan = Plan(newId(), LocalDate(2026, 11, 4), "Грудь", 2, PlanBody(emptyList()), PlanStatus.PLANNED)
 
+    /** Сервер для `plan put`: упражнение — любое запрошенное, профиль пустой, запись — [plan]. */
+    private fun planServer(req: HttpRequestData): Pair<HttpStatusCode, String> = when {
+        req.url.encodedPath == "/api/profile" -> HttpStatusCode.OK to "{}"
+        req.url.encodedPath.startsWith("/api/exercises/") -> HttpStatusCode.OK to TrainJson.encodeToString(
+            Exercise.serializer(), Exercise(Uuid.parse(req.url.encodedPath.substringAfterLast('/')), "упражнение"),
+        )
+        else -> HttpStatusCode.OK to TrainJson.encodeToString(Plan.serializer(), plan)
+    }
+
+    private fun puts() = requests.filter { it.method == HttpMethod.Put }
+
     @Test
     fun planPutTakesIdFromFile() {
         // Вывод `plan get` можно поправить и отправить обратно: лишние поля не мешают
         val input = file(TrainJson.encodeToString(Plan.serializer(), plan))
-        val r = gym("plan put $input") { HttpStatusCode.OK to TrainJson.encodeToString(Plan.serializer(), plan) }
+        val r = gym("plan put $input --force", reply = ::planServer)
 
         assertEquals(0, r.statusCode, r.stderr)
-        val req = requests.single()
+        val req = puts().single()
         assertEquals(HttpMethod.Put, req.method)
         assertEquals("/api/plans/${plan.id}", req.url.encodedPath)
         assertEquals("k", req.headers["X-Api-Key"])
@@ -86,9 +99,9 @@ class CliTest {
         val json = ids.entries.fold(example) { text, (placeholder, id) -> text.replace(placeholder, id) }
         val expected = TrainJson.decodeFromString(PlanPut.serializer(), json)
         val input = file(json)
-        val result = gym("plan put $input") { HttpStatusCode.OK to TrainJson.encodeToString(Plan.serializer(), plan) }
+        val result = gym("plan put $input", reply = ::planServer)
         assertEquals(0, result.statusCode, result.stderr)
-        val sent = TrainJson.decodeFromString(PlanPut.serializer(), requests.single().text()!!)
+        val sent = TrainJson.decodeFromString(PlanPut.serializer(), puts().single().text()!!)
         assertEquals(expected.body.equipment, sent.body.equipment)
         assertEquals(3, sent.body.equipment.size)
         val exercises = sent.body.blocks.flatMap { b -> b.items.map { it.exerciseId } }.toSet()
@@ -108,15 +121,44 @@ class CliTest {
     @Test
     fun planPutWithoutIdCreatesNew() {
         val input = file("""{"date": "2026-11-04", "body": {"blocks": []}}""")
-        assertEquals(0, gym("plan put $input") { HttpStatusCode.OK to TrainJson.encodeToString(Plan.serializer(), plan) }.statusCode)
-        assertTrue(requests.single().url.encodedPath.startsWith("/api/plans/0"))
+        assertEquals(0, gym("plan put $input --force", reply = ::planServer).statusCode)
+        assertTrue(puts().single().url.encodedPath.startsWith("/api/plans/0"))
+    }
+
+    @Test
+    fun planWithCompositionErrorsIsNotSent() {
+        val input = file("""{"date": "2026-11-04", "body": {"blocks": [{"role": "MAIN", "items": [
+            {"exerciseId": "${newId()}", "sets": [{"weight": 12.25, "repsMin": 8}]}]}]}}""")
+        val r = gym("plan put $input", reply = ::planServer)
+        assertEquals(1, r.statusCode)
+        assertTrue("нет блока WARMUP" in r.stderr && "12,25" in r.stderr, r.stderr)
+        assertTrue(puts().isEmpty())
+
+        val check = gym("plan check $input", reply = ::planServer)
+        assertEquals(1, check.statusCode)
+        assertTrue(check.stdout.startsWith("ошибка: "), check.stdout)
+    }
+
+    @Test
+    fun apiSendsSyncEnvelope() {
+        val set = file("""{"id": "${newId()}", "rev": 7, "reps": 10}""")
+        val r = gym("api PUT /workouts/w/sets/s $set --sync") { HttpStatusCode.OK to """{"ok":true}""" }
+        assertEquals(0, r.statusCode, r.stderr)
+        assertEquals("""{"ok":true}""", r.stdout.trim())
+        val req = requests.single()
+        assertEquals("/api/workouts/w/sets/s", req.url.encodedPath)
+        assertEquals("k", req.headers["X-Api-Key"])
+        val sent = TrainJson.parseToJsonElement(req.text()!!).jsonObject
+        assertEquals("7", sent["baseRev"].toString())
+        assertFalse("rev" in sent["data"]!!.jsonObject)
+        assertTrue(sent["opId"].toString().length > 30)
     }
 
     @Test
     fun startedPlanIsConflict() {
         val started = plan.copy(status = PlanStatus.STARTED, startedAt = Instant.parse("2026-11-04T08:00:00Z"))
-        val r = gym("plan put ${file("""{"date": "2026-11-04", "body": {"blocks": []}}""")}") {
-            HttpStatusCode.Conflict to TrainJson.encodeToString(Plan.serializer(), started)
+        val r = gym("plan put ${file("""{"date": "2026-11-04", "body": {"blocks": []}}""")} --force") { req ->
+            if (req.method == HttpMethod.Put) HttpStatusCode.Conflict to TrainJson.encodeToString(Plan.serializer(), started) else planServer(req)
         }
         assertEquals(1, r.statusCode)
         assertTrue(r.stderr.contains("\"status\":409"), r.stderr)

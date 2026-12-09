@@ -1,0 +1,86 @@
+package train.core
+
+import kotlinx.serialization.Serializable
+import kotlin.uuid.Uuid
+
+// Состав плана проверяет код, а не агент пересчётом (ADR 0018): правила алгоритмические
+
+/** Долгих перестановок гантелей за тренировку больше этого — поменять веса или порядок. */
+const val SLOW_CHANGES_LIMIT = 2
+
+/** Замечание к составу плана: [error] — такой план не записывать, иначе — посмотреть и решить. */
+@Serializable
+data class PlanIssue(val error: Boolean, val text: String)
+
+/**
+ * Правила состава плана: три блока по порядку, веса до 0,5 кг, гантели собираются из набора,
+ * перестановок немного, шаги оборудования есть, корзины ровные. [exercises] — упражнения плана из
+ * справочника; чего там нет — ошибка. Пусто — состав в порядке.
+ */
+fun checkPlan(body: PlanBody, exercises: Map<Uuid, Exercise>, profile: Profile): List<PlanIssue> = buildList {
+    fun err(text: String) = add(PlanIssue(true, text))
+    fun warn(text: String) = add(PlanIssue(false, text))
+    fun name(id: Uuid) = exercises[id]?.nameRu ?: id.toString()
+    val labels = blockLabels(body.blocks)
+    val items = body.blocks.flatMap { it.items }
+
+    items.map { it.exerciseId }.distinct().filter { it !in exercises }.forEach { err("нет в справочнике: $it") }
+
+    val roles = body.blocks.map { it.role }
+    BlockRole.entries.filter { it !in roles }.forEach { err("нет блока ${it.name}: в каждом плане WARMUP, MAIN и COOLDOWN") }
+    if (roles != roles.sorted()) err("блоки не по порядку WARMUP → MAIN → COOLDOWN: ${roles.joinToString(" → ")}")
+
+    body.blocks.forEachIndexed { bi, b ->
+        for (i in b.items) i.sets.forEachIndexed { si, s ->
+            listOfNotNull(s.weight, s.extraWeight).filter { roundWeight(it) != it }.forEach { w ->
+                err("${labels[bi]} · ${name(i.exerciseId)}, подход ${si + 1}: вес ${kg(w)} — только с шагом 0,5 кг")
+            }
+        }
+    }
+
+    val gear = profile.gear?.takeIf { it.handles.isNotEmpty() }
+    val needs = body.dumbbellNeeds({ exercises[it]?.implements ?: 1 }, { exercises[it]?.nameRu })
+    if (gear != null && needs.isNotEmpty()) {
+        val gp = gear.schedule(needs)
+        gp.missing.forEach { n ->
+            val what = (n.weights.map { kg(it) } + listOfNotNull(n.load?.let { "груз ${kg(it)}" })).joinToString(" + ")
+            err("не собрать из набора: ${n.at}: $what — ближайшее: gym dumbbell setup")
+        }
+        if (gp.missing.isEmpty() && gp.slowChanges > SLOW_CHANGES_LIMIT) {
+            warn("долгих перестановок гантелей ${gp.slowChanges}, ориентир владельца — до $SLOW_CHANGES_LIMIT: поменяй веса или порядок, иначе скажи в отчёте")
+        }
+        if (body.equipment.isEmpty()) warn("гантели нужны, а шагов оборудования нет: gym dumbbell plan <id> --apply, потом турник, коврик")
+    }
+
+    val baskets = profile.baskets.orEmpty()
+    if (baskets.isNotEmpty()) {
+        val basketOf = baskets.flatMap { b -> b.exerciseIds.map { it to b } }.toMap()
+        val loose = body.blocks.filter { it.role == BlockRole.MAIN }.flatMap { it.items }
+            .map { it.exerciseId }.distinct().filter { it !in basketOf }
+        if (loose.isNotEmpty()) warn("без корзины в основных блоках: ${loose.joinToString(", ") { name(it) }} — впиши в profile.baskets")
+        fun count(its: List<BlockItem>) = baskets.map { b -> b to its.count { basketOf[it.exerciseId] == b } }
+        val total = count(items)
+        if (total.filter { it.first.even }.map { it.second }.distinct().size > 1) {
+            val perBlock = body.blocks.mapIndexedNotNull { bi, b ->
+                count(b.items).filter { it.second > 0 }.takeIf { it.isNotEmpty() }?.let { "${labels[bi]}: ${it.countText()}" }
+            }
+            warn("корзины неровные: ${total.countText()} (${perBlock.joinToString("; ")})")
+        }
+    }
+}
+
+private fun List<Pair<Basket, Int>>.countText() = joinToString(" · ") { (b, n) -> "${b.name} $n" }
+
+/** Подпись блока в замечаниях: его название, иначе роль и номер среди блоков этой роли. */
+private fun blockLabels(blocks: List<Block>): List<String> {
+    val seen = mutableMapOf<BlockRole, Int>()
+    return blocks.map { b ->
+        val n = (seen[b.role] ?: 0) + 1
+        seen[b.role] = n
+        b.title?.takeIf { it.isNotBlank() } ?: "${b.role.name} $n"
+    }
+}
+
+/** Замечания текстом: ошибки первыми. */
+fun List<PlanIssue>.issuesText(): String =
+    sortedByDescending { it.error }.joinToString("\n") { (if (it.error) "ошибка: " else "внимание: ") + it.text }

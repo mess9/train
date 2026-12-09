@@ -23,11 +23,10 @@
 
 ## Чего CLI не умеет
 
-Исправить подход или убрать тренировку — прямой `PUT` на прод:
-`/api/workouts/{id}/sets/{setId}` или `/api/workouts/{id}` с телом `{data, baseRev: <rev записи>,
-opId: <новый uuid>}`, заголовок `X-Api-Key`; `data` — объект из `gym workout get` без `rev`. В
-корзину — `deleted: true` в тренировке; `DELETE` стирает насовсем. Python `urllib` без своего
-`User-Agent` прод отвергает с 403 (curl проходит).
+`gym api METHOD /путь [файл] [--sync]` — любой эндпоинт с ключом из конфига. Исправить подход:
+`gym workout get <id> --json` → правка подхода в файле → `gym api PUT /workouts/<id>/sets/<setId>
+set.json --sync`; в корзину — `deleted: true` в тренировке (`/workouts/<id>`); `DELETE` стирает
+насовсем.
 
 ## Фото
 

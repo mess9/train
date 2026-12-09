@@ -79,7 +79,30 @@ data class Profile(
     val heightCm: Double? = null,
     /** Дата рождения: возраст для процента жира по складкам ([bodyFatJp3]). */
     val birthDate: LocalDate? = null,
+    /**
+     * Корзины программы: по ним [checkPlan] считает упражнения плана (ADR 0018). `null` при записи —
+     * прежние: приложение старой версии их не знает и не должно стереть.
+     */
+    val baskets: List<Basket>? = null,
 )
+
+/**
+ * Корзина — упражнения одного движения: ноги, жим, тяга, кор. [even] — в плане упражнений этой
+ * корзины столько же, сколько в других таких же; `false` — только подпись (связка, руки).
+ */
+@Serializable
+data class Basket(val name: String, val exerciseIds: List<Uuid>, val even: Boolean = true)
+
+/** Ошибки корзин: пустые и повторные имена, упражнение в двух корзинах. Пусто — годны. */
+fun List<Basket>.problems(): List<String> {
+    val baskets = this
+    return buildList {
+        if (baskets.any { it.name.isBlank() }) add("у корзины пустое имя")
+        baskets.groupBy { it.name.trim() }.filter { it.value.size > 1 }.keys.forEach { add("корзина «$it» дважды") }
+        baskets.flatMap { b -> b.exerciseIds.distinct().map { it to b.name } }.groupBy({ it.first }, { it.second })
+            .filter { it.value.size > 1 }.forEach { (id, names) -> add("$id в корзинах ${names.joinToString(", ")}") }
+    }
+}
 
 /**
  * Запись, которую телефон синхронизирует по ADR 0007: `rev` считает сервер.

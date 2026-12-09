@@ -11,6 +11,7 @@ import kotlinx.serialization.Serializable
 import train.core.Dumbbell
 import train.core.Gear
 import train.core.PlanPut
+import train.core.SLOW_CHANGES_LIMIT
 import train.core.decodeStrict
 import train.core.describe
 import train.core.dumbbellNeeds
@@ -153,9 +154,6 @@ data class GearPlanOut(
     val packChanges: Int,
     val missing: List<String>,
 )
-
-/** Долгих перестановок за тренировку больше этого — план стоит переделать (skill gym). */
-private const val SLOW_CHANGES_LIMIT = 2
 
 class DumbbellPlan : DumbbellCommand(
     "plan",

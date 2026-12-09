@@ -27,14 +27,24 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import io.ktor.http.HttpMethod
 import kotlinx.serialization.json.jsonObject
+import com.github.ajalt.clikt.core.ProgramResult
+import train.client.ApiClient
+import train.client.ApiException
 import train.client.PutResult
 import train.core.ExerciseCreate
 import train.core.ExercisePatch
 import train.core.Measurement
 import train.core.PhotoPatch
 import train.core.Plan
+import train.core.PlanBody
+import train.core.PlanIssue
 import train.core.PlanPut
+import train.core.checkPlan
+import train.core.issuesText
 import train.core.Profile
 import train.core.RecordType
 import train.core.SyncPut
@@ -91,23 +101,67 @@ private fun ApiCommand.failConflict(message: String): Nothing = fail(message, 40
 class PlanPutCmd : ApiCommand(
     "put",
     """
-    Создать или заменить план — каждая запись новая версия. JSON: {date, title?, body: {blocks, note?}}.
+    Создать или заменить план — каждая запись новая версия. JSON: {date, title?, body: {blocks, note?, equipment?}}.
     ID плана — --id, поле "id" в файле (вывод `plan get` можно править и отправлять обратно) или новый.
-    Начатый план не меняется: ошибка 409, нужен новый план.
+    Перед записью — проверка состава, как `plan check`: ошибки — план не записан, код 1; замечания —
+    в stderr после записи. Начатый план не меняется: ошибка 409, нужен новый план.
     """.trimIndent(),
 ) {
     private val file by argument(help = "файл JSON или - для stdin")
     private val id by option("--id", help = "ID плана").convert { parseUuid(it) }
+    private val force by option("--force", help = "записать, даже если проверка нашла ошибки").flag()
 
     override suspend fun exec() {
-        val text = readInput(file)
-        val json = runCatching { TrainJson.parseToJsonElement(text).jsonObject }
-            .getOrElse { fail("не JSON-объект: ${it.message}") }
-        val planId = id ?: (json["id"] as? JsonPrimitive)?.content?.let(::parseUuid) ?: newId()
-        val body = runCatching { decodeStrict(PlanPut.serializer(), JsonObject(json - PLAN_OUTPUT_ONLY).toString()) }
-            .getOrElse { fail("план не разобран: ${it.message}") }
+        val (planId, body) = readPlan(readInput(file), id)
+        val issues = planIssues(api, body.body, planId)
+        if (!force && issues.any { it.error }) fail("план не записан:\n" + issues.issuesText())
         out(accepted(api.putPlan(planId, body)) { "план уже начат (${it.startedAt}) — меняется только новый план" })
+        if (issues.isNotEmpty()) echo(issues.issuesText(), err = true)
     }
+}
+
+class PlanCheck : ApiCommand(
+    "check",
+    """
+    Проверить состав плана без записи: три блока WARMUP → MAIN → COOLDOWN, веса с шагом 0,5, гантели
+    собираются из набора (gear), долгих перестановок не больше двух, шаги оборудования есть, корзины
+    профиля (baskets) ровные. Аргумент — файл JSON, - или ID записанного плана. Ошибки — код 1.
+    """.trimIndent(),
+) {
+    private val source by argument(help = "файл JSON, - для stdin или ID плана")
+
+    override suspend fun exec() {
+        val (planId, body) = runCatching { Uuid.parse(source) }.getOrNull()
+            ?.let { id -> api.plan(id).let { it.id to PlanPut(it.date, it.title, it.body) } }
+            ?: readPlan(readInput(source), null)
+        val issues = planIssues(api, body.body, planId)
+        echo(issues.issuesText().ifEmpty { "состав в порядке" })
+        if (issues.any { it.error }) throw ProgramResult(1)
+    }
+}
+
+/** План из JSON: ID — [id], поле `id` в файле или новый; разбор строгий. */
+private fun ApiCommand.readPlan(text: String, id: Uuid?): Pair<Uuid, PlanPut> {
+    val json = runCatching { TrainJson.parseToJsonElement(text).jsonObject }
+        .getOrElse { fail("не JSON-объект: ${it.message}") }
+    val planId = id ?: (json["id"] as? JsonPrimitive)?.content?.let(::parseUuid) ?: newId()
+    val body = runCatching { decodeStrict(PlanPut.serializer(), JsonObject(json - PLAN_OUTPUT_ONLY).toString()) }
+        .getOrElse { fail("план не разобран: ${it.message}") }
+    return planId to body
+}
+
+/** Состав плана против справочника и профиля; `<id>` в подсказках — ID этого плана. */
+private suspend fun planIssues(api: ApiClient, body: PlanBody, planId: Uuid): List<PlanIssue> {
+    val ids = body.blocks.flatMap { b -> b.items.map { it.exerciseId } }.toSet()
+    // Нет в справочнике — 404: это замечание проверки, а не сбой команды
+    val exercises = ids.mapNotNull { id ->
+        try {
+            api.exercise(id)
+        } catch (e: ApiException) {
+            if (e.status == 404) null else throw e
+        }
+    }.associateBy { it.id }
+    return checkPlan(body, exercises, api.profile()).map { it.copy(text = it.text.replace("<id>", planId.toString())) }
 }
 
 /**
@@ -134,6 +188,39 @@ class PlanRm : ApiCommand("rm", "Удалить план в корзину") {
     override suspend fun exec() {
         api.deletePlan(id)
         out(api.plan(id))
+    }
+}
+
+// Любой запрос
+
+class ApiCmd : ApiCommand(
+    "api",
+    """
+    Любой запрос к API с ключом и заголовками из конфига — то, для чего нет команды. Путь — после /api:
+    `gym api GET /workouts/<id>`, `gym api PUT /workouts/<id>/sets/<setId> set.json --sync`. Тело — файл JSON
+    или - (stdin), ответ — как прислал сервер. --sync — тело это запись синхронизации, как её отдаёт сервер
+    (тренировка, подход, замер): обернуть в {data, baseRev: её rev, opId: новый}.
+    """.trimIndent(),
+) {
+    private val method by argument(help = "GET, PUT, POST, PATCH, DELETE")
+    private val path by argument(help = "путь после /api, например /workouts/<id>")
+    private val file by argument(help = "файл JSON или - для stdin").optional()
+    private val sync by option("--sync", help = "обернуть запись в {data, baseRev, opId}").flag()
+
+    override suspend fun exec() {
+        val m = HttpMethod.parse(method.uppercase())
+        val text = file?.let { readInput(it) }
+        val body = if (sync) {
+            val data = text?.let { runCatching { TrainJson.parseToJsonElement(it).jsonObject }.getOrNull() }
+                ?: fail("--sync: нужен файл с JSON-объектом записи")
+            val rev = (data["rev"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0
+            buildJsonObject {
+                put("data", JsonObject(data - "rev"))
+                put("baseRev", rev)
+                put("opId", newId().toString())
+            }.toString()
+        } else text
+        echo(api.raw(m, "/" + path.removePrefix("/").removePrefix("api/"), body))
     }
 }
 

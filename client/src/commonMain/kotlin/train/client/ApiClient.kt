@@ -293,6 +293,9 @@ class ApiClient(
         return r.bodyAsBytes()
     }
 
+    /** Любой запрос (`gym api`): [path] — после `/api`, тело — JSON как есть, ответ — текстом. */
+    suspend fun raw(method: HttpMethod, path: String, body: String? = null): String = call(method, path, body)
+
     // Общее
 
     private suspend inline fun <reified T> get(path: String): T = decode(call(HttpMethod.Get, path))

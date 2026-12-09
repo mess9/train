@@ -14,7 +14,11 @@ const val AGENT_TEXT_LEGEND = """Оценки: ↑ легко, ✓ норма, �
 Цель: «3× 12кг 8–10 r3» — три подхода, 8–10 повторов, запас 3. Σ — сумма повторов или секунд.
 Тренд лучшего подхода к прошлой тренировке: ▲ рост, = так же, ▼ спад.
 Отметки владельца у упражнения: ♥ очень понравилось, 👎 не понравилось.
-Пульс по браслету: у тренировки — средний и максимальный, у блока — «пульс 128/156» (ср/макс)."""
+Пульс по браслету: у тренировки — средний и максимальный, у блока — «пульс 128/156» (ср/макс; от конца
+прошлого блока до последнего подхода — сравнивай один и тот же блок между тренировками).
+«рекорд» у подхода — лучший подход выше прошлой оценки силы больше чем на 0,5 % (первое выполнение — не
+рекорд); «рекорд объёма» — тоннаж выше всех прошлых тренировок. «владелец:» — его заметка к упражнению;
+«(замена: вместо …)», «до замены» — подходы старого упражнения. «было» — прошлая тренировка с упражнением."""
 
 internal fun num(d: Double): String {
     val r = round(d * 100) / 100
@@ -355,10 +359,14 @@ fun programText(
                 ps.drop(1).joinToString("") { "; ${it.key.date.weekday()} ${it.key.date.dm()}" }
         } ?: "нет в планах"
         val decisions = live.filter { id in it.exerciseIds }
-        val decision = decisions.firstOrNull()?.let { j ->
-            val more = if (decisions.size > 1) " (ещё действующих: ${decisions.size - 1})" else ""
-            "решение ${j.date.dm()}$more: ${shortDecision(j.decision)}"
-        } ?: "решения нет"
-        "${h?.name ?: names(id) ?: id}$mark: $fact | $plan | $decision"
+        val decision = decisions.firstOrNull()?.let { j -> "решение ${j.date.dm()}: ${shortDecision(j.decision)}" } ?: "решения нет"
+        // Закрыть — готовыми ключами: новое решение пересматривает все действующие про упражнение
+        val revises = decisions.joinToString(" ") { "--revises ${it.id}" }
+        val close = when {
+            decisions.isNotEmpty() && id !in planned -> " · выпало из планов — закрой: $revises"
+            decisions.size > 1 -> " · ещё действующих ${decisions.size - 1} — новое решение с $revises"
+            else -> ""
+        }
+        "${h?.name ?: names(id) ?: id}$mark: $fact | $plan | $decision$close"
     }
 }

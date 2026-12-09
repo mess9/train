@@ -230,11 +230,12 @@ class BriefCmd : ApiCommand("brief", "Сводка для агента пере�
         val reviewed = entries.mapNotNull { it.workoutId }.toSet()
         val unreviewed = workouts.drop(1).filter { it.id !in reviewed }
         val history = api.history(since = since)
-        // Названия из истории уже есть: запрашиваем только упражнения журнала, шагов оборудования и новые в планах
+        // Названия из истории уже есть: запрашиваем только упражнения журнала, шагов оборудования, новые в планах и корзинах
         val planned = plans.filter { it.status != PlanStatus.STARTED }
             .flatMap { p -> p.body.blocks.filter { it.role == BlockRole.MAIN }.flatMap { b -> b.items.map { it.exerciseId } } }
-        val names = names(api, entries.flatMap { it.exerciseIds } + plans.flatMap { p -> p.body.equipment.mapNotNull { it.exerciseId } } +
-            (planned - history.map { it.exerciseId }.toSet()))
+        val known = history.associate { it.exerciseId to it.name }
+        val names = known + names(api, entries.flatMap { it.exerciseIds } + plans.flatMap { p -> p.body.equipment.mapNotNull { it.exerciseId } } +
+            (planned + profile.baskets.orEmpty().flatMap { it.exerciseIds } - known.keys))
         // Сервер без /health (ещё не обновлён) — раздел пустой, brief работает
         val health = runCatching { api.health(today.minus(DatePeriod(days = BRIEF_HEALTH_DAYS - 1)), today) }.getOrNull()
 
@@ -243,19 +244,26 @@ class BriefCmd : ApiCommand("brief", "Сводка для агента пере�
             return "### ${(w.date?.dmy() ?: "")}$mark\n" + compareText(api, api.compare(w.id), planNotes = false)
         }
 
+        // Под заголовком — строка «> …»: что в разделе и как его читать, чтобы skill не пересказывал вывод
         val sections = listOf(
-            "## профиль" to listOfNotNull(
+            "## легенда" to AGENT_TEXT_LEGEND,
+            "## профиль\n> правила и ответы владельца — главнее привычек тренера; правка — profile get → profile put" to listOfNotNull(
                 profile.heightCm?.let { "рост ${it.toInt()} см" },
                 profile.equipment?.let { "оборудование: $it" },
                 profile.gear?.takeIf { it.handles.isNotEmpty() }?.let { "гантели (фактический вес, `gym dumbbell …`):\n${it.toText()}" },
+                profile.baskets?.takeIf { it.isNotEmpty() }?.let { bs ->
+                    "корзины (их считает plan check):\n" + bs.joinToString("\n") { b ->
+                        "${b.name}${if (b.even) "" else " (вне счёта)"}: " + b.exerciseIds.joinToString(", ") { names[it] ?: it.toString() }
+                    }
+                },
                 profile.notes?.let { "заметки:\n$it" },
             ).joinToString("\n"),
-            "## планы" to plans.sortedBy { it.date }.joinToString("\n") {
+            "## планы с недели назад\n> overdue — не начат в срок: перенести (plan put --id) или убрать (plan rm); строки под планом — шаги оборудования" to plans.sortedBy { it.date }.joinToString("\n") {
                 "${it.date.weekday()} ${it.date.dm()} «${it.title ?: "без названия"}» ${it.status.name.lowercase()} v${it.version} · id ${it.id}" +
                     it.body.equipment.joinToString("") { step -> "\n  ${step.label { id -> names[id] }} → ${step.setup}" }
             },
             // Пересмотренные — строкой: история «решил → поменял» видна, а текст не дублирует действующие
-            "## журнал: действующие решения и записи за $days дн." to entries.partition { it.revisedBy == null }.let { (live, revised) ->
+            "## журнал: действующие решения и записи за $days дн.\n> действующие — продолжай, не выводи заново; пересмотр — journal add --revises <id> (можно несколько)" to entries.partition { it.revisedBy == null }.let { (live, revised) ->
                 listOfNotNull(
                     live.toText { names[it] }.ifEmpty { null },
                     revised.takeIf { it.isNotEmpty() }?.let {
@@ -264,10 +272,14 @@ class BriefCmd : ApiCommand("brief", "Сводка для агента пере�
                 ).joinToString("\n\n")
             },
             // Состояние программы одним взглядом; подробности — в журнале выше и в истории ниже
-            "## программа сейчас — последний факт | план | действующее решение" to programText(history, plans, entries) { names[it] },
-            "## недели" to ws.toText(),
-            "## сон и восстановление за $BRIEF_HEALTH_DAYS дн." to (health?.toText(lines = BRIEF_HEALTH_LINES) ?: "сервер не отдал данные сна"),
-            "## тренировки: последняя и неразобранные" to buildList {
+            "## программа сейчас — последний факт | план | действующее решение\n" +
+                "> ♥/👎 — последняя отметка владельца с днём; плато N — тренировок после рекорда; ближайший не начатый план, " +
+                "«нет в планах» — выпало; «решения нет» — не записано; после · — готовые --revises для закрытия" to programText(history, plans, entries) { names[it] },
+            "## недели с понедельника\n> рабочие подходы и оценки, сверх плана и пропущенные, объём, вес, части тела" to ws.toText(),
+            "## сон и восстановление за $BRIEF_HEALTH_DAYS дн.\n> ночь дня — сон, закончившийся этим утром; фазы — только тренд нынешнего браслета; " +
+                "пульса покоя и HRV может не быть; дольше — gym health days --days 60" to (health?.toText(lines = BRIEF_HEALTH_LINES) ?: "сервер не отдал данные сна"),
+            "## тренировки: последняя и неразобранные\n> не разобрана — нет записи журнала с её --workout; шапка — день, длительность, вес, итоги, замеры, " +
+                "комментарий владельца; блок — минуты и темп прохода; строка — факт, цель, было" to buildList {
                 workouts.firstOrNull()?.let { add(workout(it)) }
                 unreviewed.take(BRIEF_UNREVIEWED).forEach { add(workout(it)) }
                 unreviewed.drop(BRIEF_UNREVIEWED).takeIf { it.isNotEmpty() }?.let { rest ->
@@ -275,7 +287,8 @@ class BriefCmd : ApiCommand("brief", "Сводка для агента пере�
                 }
             }.joinToString("\n\n"),
             // Журнал — уже выше целиком: в истории не повторять
-            "## история упражнений программы за $days дн." to history.map { it.copy(journal = emptyList()) }.toText(),
+            "## история упражнений программы за $days дн.\n> тренировки окна целиком, раньше — лучшая за месяц; старше окна — gym history <id> --since <день>, " +
+                "журнал — gym journal list --from <день>" to history.map { it.copy(journal = emptyList()) }.toText(),
         )
         echo(sections.joinToString("\n\n") { (title, body) -> "$title\n${body.ifEmpty { "—" }}" })
     }

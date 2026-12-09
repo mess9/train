@@ -100,7 +100,7 @@ class MeCmd : ApiCommand("me", "Владелец ключа") {
 fun gym(http: (() -> HttpClient)? = null): Gym = (http?.let(::Gym) ?: Gym()).subcommands(
     Info(),
     MeCmd(),
-    Group("plan", "Планы: создать, заменить, посмотреть, удалить").subcommands(PlanPutCmd(), PlanList(), PlanGet(), PlanRm()),
+    Group("plan", "Планы: создать, заменить, проверить, посмотреть, удалить").subcommands(PlanPutCmd(), PlanCheck(), PlanList(), PlanGet(), PlanRm()),
     Group("workout", "Тренировки с подходами").subcommands(WorkoutList(), WorkoutGet()),
     CompareCmd(),
     HistoryCmd(),
@@ -118,6 +118,7 @@ fun gym(http: (() -> HttpClient)? = null): Gym = (http?.let(::Gym) ?: Gym()).sub
     Group("gear", "Набор разборных гантелей: грифы, блины, груз без грифа (ADR 0017)").subcommands(GearGet(), GearPut()),
     Group("dumbbell", "Расчёт гантелей из набора: веса, сборка, перестановки по плану").subcommands(DumbbellWeights(), DumbbellSetup(), DumbbellPlan()),
     Group("trash", "Корзина").subcommands(TrashList(), TrashPurge()),
+    ApiCmd(),
     Group("admin", "Ключи API и пользователи").subcommands(
         AdminKey(), AdminKeys(), AdminRevoke(),
         Group("user", "Пользователи: завести с первым ключом, список (только админ)").subcommands(UserAdd(), UserList()),
