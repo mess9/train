@@ -24,6 +24,7 @@ import train.core.Workout
 import train.core.dm
 import train.core.dmy
 import train.core.newId
+import train.core.toShortText
 import train.core.toText
 import train.core.weekday
 import kotlin.time.Clock
@@ -203,7 +204,7 @@ private const val BRIEF_UNREVIEWED = 2
 
 /**
  * Всё для плана и разбора за один вызов, окно — [days] дней (по умолчанию месяц): профиль, планы,
- * журнал (действующие решения любой давности и все записи окна), недели, сон за 4 недели, последняя тренировка и
+ * журнал (действующие решения любой давности целиком, пересмотренные за окно — строкой), недели, сон за 4 недели, последняя тренировка и
  * неразобранные — те, на которые нет записи журнала, — и история упражнений программы.
  */
 class BriefCmd : ApiCommand("brief", "Сводка для агента перед планом или разбором: профиль, планы, журнал, недели, сон, тренировки, история") {
@@ -244,7 +245,15 @@ class BriefCmd : ApiCommand("brief", "Сводка для агента пере�
                 "${it.date.weekday()} ${it.date.dm()} «${it.title ?: "без названия"}» ${it.status.name.lowercase()} v${it.version} · id ${it.id}" +
                     it.body.equipment.joinToString("") { step -> "\n  ${step.label { id -> names[id] }} → ${step.setup}" }
             },
-            "## журнал: действующие решения и записи за $days дн." to entries.toText { names[it] },
+            // Пересмотренные — строкой: история «решил → поменял» видна, а текст не дублирует действующие
+            "## журнал: действующие решения и записи за $days дн." to entries.partition { it.revisedBy == null }.let { (live, revised) ->
+                listOfNotNull(
+                    live.toText { names[it] }.ifEmpty { null },
+                    revised.takeIf { it.isNotEmpty() }?.let {
+                        "### пересмотренные за $days дн. — кратко; целиком: gym journal list --from ${since}\n" + it.toShortText { id -> names[id] }
+                    },
+                ).joinToString("\n\n")
+            },
             "## недели" to ws.toText(),
             "## сон и восстановление за $BRIEF_HEALTH_DAYS дн." to (health?.toText(lines = BRIEF_HEALTH_LINES) ?: "сервер не отдал данные сна"),
             "## тренировки: последняя и неразобранные" to buildList {

@@ -125,5 +125,8 @@ class AgentTextTest {
             """.trimIndent(),
             listOf(j).toText { if (it == ex.id) "Жим" else null },
         )
+        assertEquals("11.11 [Жим] «держать 15 кг / до 12 повторов»", listOf(j).toShortText { if (it == ex.id) "Жим" else null })
+        val long = j.copy(decision = "а".repeat(JOURNAL_SHORT_DECISION + 20), exerciseIds = emptyList())
+        assertEquals("11.11 «${"а".repeat(JOURNAL_SHORT_DECISION)}…»", listOf(long).toShortText())
     }
 }

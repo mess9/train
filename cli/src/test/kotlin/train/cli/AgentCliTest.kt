@@ -191,6 +191,30 @@ class AgentCliTest {
     }
 
     @Test
+    fun briefFoldsRevisedJournalEntries() {
+        val old = newId()
+        val live = newId()
+        val entries = listOf(
+            JournalEntry(live, LocalDate(2026, 11, 12), "держать 45 кг", "три ✓", "два ✕", exerciseIds = listOf(bench.id), revises = old, createdAt = Instant.parse("2026-11-12T12:00:00Z")),
+            JournalEntry(old, LocalDate(2026, 11, 11), "держать 40 кг", "два ✕ на 10-м", "три ✓ подряд", exerciseIds = listOf(bench.id), revisedBy = live, createdAt = Instant.parse("2026-11-11T12:00:00Z")),
+        )
+        val r = run("brief") { req ->
+            when (req.url.encodedPath) {
+                "/api/profile" -> "{}"
+                "/api/journal" -> TrainJson.encodeToString(ListSerializer(JournalEntry.serializer()), entries)
+                "/api/exercises/${bench.id}" -> TrainJson.encodeToString(Exercise.serializer(), bench)
+                else -> "[]"
+            }
+        }
+        assertEquals(0, r.statusCode, r.stderr)
+        // Действующая — целиком, пересмотренная — одной строкой без обоснования
+        assertTrue("12.11.2026 [Жим] решение: «держать 45 кг»\n  почему: «три ✓»" in r.stdout, r.stdout)
+        assertTrue("### пересмотренные за 30 дн. — кратко; целиком: gym journal list --from " in r.stdout, r.stdout)
+        assertTrue("\n11.11 [Жим] «держать 40 кг»\n" in r.stdout, r.stdout)
+        assertTrue("два ✕ на 10-м" !in r.stdout, r.stdout)
+    }
+
+    @Test
     fun healthDaysAndExclude() {
         val day = HealthDay(LocalDate(2026, 11, 15), steps = 1062)
         val report = HealthReport(LocalDate(2026, 11, 2), LocalDate(2026, 11, 15), listOf(day), sources = listOf("com.xiaomi.wearable"))

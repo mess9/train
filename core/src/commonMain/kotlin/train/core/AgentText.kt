@@ -296,3 +296,17 @@ fun List<JournalEntry>.toText(names: (Uuid) -> String? = { null }): String = joi
         append("  ${links.joinToString(" · ")}")
     }
 }
+
+/** Сколько символов решения оставляет короткая строка пересмотренной записи. */
+const val JOURNAL_SHORT_DECISION = 100
+
+/**
+ * Пересмотренные записи для `brief` — строкой на запись: день, упражнения, начало решения.
+ * Обоснование и ссылки — в `journal list`: действующее решение их уже пересказывает.
+ */
+fun List<JournalEntry>.toShortText(names: (Uuid) -> String? = { null }): String = joinToString("\n") { j ->
+    val about = j.exerciseIds.map { names(it) ?: it.toString() }.takeIf { it.isNotEmpty() }?.joinToString(", ", " [", "]") ?: ""
+    val text = quote(j.decision).removeSurrounding("«", "»")
+    val cut = if (text.length > JOURNAL_SHORT_DECISION) text.take(JOURNAL_SHORT_DECISION).trimEnd() + "…" else text
+    "${j.date.dm()}$about «$cut»"
+}
