@@ -213,6 +213,8 @@ class AppState(private val scope: CoroutineScope) {
         }
     /** С какой сборки открыть гантельбилдер; экран забирает и обнуляет. */
     var builderPreset: BuilderPreset? = null
+    /** Перестановка, чью плашку в отдыхе скрыли ✕: упражнение и проход подхода перед ней. */
+    var gearHidden by mutableStateOf<Pair<Uuid?, Int>?>(null)
     private var toolsState by mutableStateOf(storage.loadTools())
     var tools: Tools
         get() = toolsState

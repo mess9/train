@@ -299,13 +299,16 @@ fun WorkoutScreen(app: AppState) {
             }
 
             if (rest != null) {
-                // Отдых перед подходом, где надо переставить, — на это время и плашка: что снять, что надеть
-                val change = nextGear?.takeIf { it.step != null }
+                // Отдых перед подходом, где надо переставить, — на это время и плашка: что снять, что надеть.
+                // Скрытая ✕ не возвращается до следующей перестановки, таймер остаётся
+                val change = nextGear?.takeIf { it.step != null && it.need.itemId to it.need.pass != app.gearHidden }
                 if (change != null) Column(Modifier.fillMaxWidth().background(C.Bar)) {
                     Box(Modifier.fillMaxWidth().height(1.dp).background(C.Border))
                     val b = change.need.block
                     Box(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp)) {
-                        ChangePlate(app, gearRun, change, blockTitle(w.layout.blocks[b].role, w.layout.blocks[b].title, b), tints[b])
+                        ChangePlate(app, gearRun, change, blockTitle(w.layout.blocks[b].role, w.layout.blocks[b].title, b), tints[b]) {
+                            app.gearHidden = change.need.itemId to change.need.pass
+                        }
                     }
                 }
                 RestBar(app, rest, now)

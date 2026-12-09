@@ -246,9 +246,9 @@ private fun DiffLines(g: Gear, from: Dumbbell?, to: Dumbbell?, size: TextUnit) {
     if (on.any { it > 0 }) Txt("Надеть на каждую сторону: " + g.sidePlus(on), ts(size, C.Lime, FontWeight.Medium))
 }
 
-/** Т1: большая плашка в отдыхе перед подходом, где надо переставить. */
+/** Т1: большая плашка в отдыхе перед подходом, где надо переставить; [onHide] — ✕ в углу. */
 @Composable
-fun ChangePlate(app: AppState, run: GearRun, m: GearMoment, title: String, tint: Tint) {
+fun ChangePlate(app: AppState, run: GearRun, m: GearMoment, title: String, tint: Tint, onHide: () -> Unit) {
     val step = m.step ?: return
     val g = run.gear
     Surface(Modifier.fillMaxWidth().tap { app.openBuilder(run.preset(m)) }, tint.card, tint.tint, 14.dp) {
@@ -256,6 +256,7 @@ fun ChangePlate(app: AppState, run: GearRun, m: GearMoment, title: String, tint:
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Txt("Переставь перед «${m.need.at}»", ts(16.sp, tint.tint, FontWeight.Bold), Modifier.weight(1f))
                 Txt(title, T.small)
+                IconBtn(Icon.Close, onHide, size = 32.dp, iconSize = 18.dp, label = "Скрыть перестановку")
             }
             step.changes.groupBy { it.from to it.to }.forEach { (ft, cs) ->
                 Swap(g, cs.first(), 76.dp)
