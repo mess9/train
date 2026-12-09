@@ -297,8 +297,14 @@ fun List<JournalEntry>.toText(names: (Uuid) -> String? = { null }): String = joi
     }
 }
 
-/** Сколько символов решения оставляет короткая строка пересмотренной записи. */
+/** Сколько символов решения оставляет короткая строка: пересмотренная запись, «программа сейчас». */
 const val JOURNAL_SHORT_DECISION = 100
+
+/** Начало решения в кавычках: переводы строк — « / », длиннее [JOURNAL_SHORT_DECISION] — с «…». */
+private fun shortDecision(decision: String): String {
+    val text = quote(decision).removeSurrounding("«", "»")
+    return "«" + (if (text.length > JOURNAL_SHORT_DECISION) text.take(JOURNAL_SHORT_DECISION).trimEnd() + "…" else text) + "»"
+}
 
 /**
  * Пересмотренные записи для `brief` — строкой на запись: день, упражнения, начало решения.
@@ -306,7 +312,53 @@ const val JOURNAL_SHORT_DECISION = 100
  */
 fun List<JournalEntry>.toShortText(names: (Uuid) -> String? = { null }): String = joinToString("\n") { j ->
     val about = j.exerciseIds.map { names(it) ?: it.toString() }.takeIf { it.isNotEmpty() }?.joinToString(", ", " [", "]") ?: ""
-    val text = quote(j.decision).removeSurrounding("«", "»")
-    val cut = if (text.length > JOURNAL_SHORT_DECISION) text.take(JOURNAL_SHORT_DECISION).trimEnd() + "…" else text
-    "${j.date.dm()}$about «$cut»"
+    "${j.date.dm()}$about ${shortDecision(j.decision)}"
+}
+
+/** Последняя отметка владельца в истории: `♥ 18.11`, `👎 25.11`. В справочнике и профиле отметок нет. */
+private fun ExerciseHistory.ownerMark(): String? =
+    (recent + earlier.map { it.best }).firstOrNull { it.liked || it.disliked }
+        ?.let { s -> (if (s.liked) "♥" else "👎") + " " + s.date.dm() }
+
+/**
+ * «Программа сейчас» для `brief` — по строке на упражнение основных блоков: последний факт и
+ * плато, не начатые планы с целью ближайшего, действующее решение журнала (самое новое; если их
+ * больше — сколько ещё). Сначала упражнения планов — по дате плана и в его порядке, потом
+ * остальные из [history]. [names] — названия упражнений, которых нет в истории.
+ */
+fun programText(
+    history: List<ExerciseHistory>,
+    plans: List<Plan>,
+    journal: List<JournalEntry>,
+    names: (Uuid) -> String? = { null },
+): String {
+    // Упражнение → не начатые планы с ним по дате → его цели в плане (все строки основных блоков)
+    val planned = linkedMapOf<Uuid, LinkedHashMap<Plan, MutableList<TargetSet>>>()
+    for (p in plans.filter { it.status != PlanStatus.STARTED && it.deletedAt == null }.sortedBy { it.date }) {
+        for (b in p.body.blocks.filter { it.role == BlockRole.MAIN }) for (i in b.items) {
+            planned.getOrPut(i.exerciseId) { linkedMapOf() }.getOrPut(p) { mutableListOf() } += i.sets
+        }
+    }
+    val byId = history.associateBy { it.exerciseId }
+    val live = journal.filter { it.revisedBy == null && it.deletedAt == null }
+        .sortedWith(compareByDescending<JournalEntry> { it.date }.thenByDescending { it.createdAt })
+    return (planned.keys + byId.keys).joinToString("\n") { id ->
+        val h = byId[id]
+        val mark = h?.ownerMark()?.let { " $it" } ?: ""
+        val fact = h?.let { (it.recent.firstOrNull() ?: it.earlier.firstOrNull()?.best) }?.let { s ->
+            "${s.date.dm()} ${renderSets(s.sets)}${s.trend.mark()}" +
+                (if (h.sinceRecord >= PLATEAU_SESSIONS) " · плато ${h.sinceRecord}" else "")
+        } ?: "не делал"
+        val plan = planned[id]?.entries?.let { ps ->
+            val first = ps.first()
+            "план ${first.key.date.weekday()} ${first.key.date.dm()}: ${renderTargets(first.value)}" +
+                ps.drop(1).joinToString("") { "; ${it.key.date.weekday()} ${it.key.date.dm()}" }
+        } ?: "нет в планах"
+        val decisions = live.filter { id in it.exerciseIds }
+        val decision = decisions.firstOrNull()?.let { j ->
+            val more = if (decisions.size > 1) " (ещё действующих: ${decisions.size - 1})" else ""
+            "решение ${j.date.dm()}$more: ${shortDecision(j.decision)}"
+        } ?: "решения нет"
+        "${h?.name ?: names(id) ?: id}$mark: $fact | $plan | $decision"
+    }
 }

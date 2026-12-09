@@ -16,14 +16,17 @@ import kotlinx.datetime.minus
 import kotlinx.datetime.todayIn
 import train.client.ApiClient
 import train.core.AGENT_TEXT_LEGEND
+import train.core.BlockRole
 import train.core.Comparison
 import train.core.HealthExclusionCreate
 import train.core.JournalEntry
 import train.core.JournalPut
+import train.core.PlanStatus
 import train.core.Workout
 import train.core.dm
 import train.core.dmy
 import train.core.newId
+import train.core.programText
 import train.core.toShortText
 import train.core.toText
 import train.core.weekday
@@ -204,10 +207,12 @@ private const val BRIEF_UNREVIEWED = 2
 
 /**
  * Всё для плана и разбора за один вызов, окно — [days] дней (по умолчанию месяц): профиль, планы,
- * журнал (действующие решения любой давности целиком, пересмотренные за окно — строкой), недели, сон за 4 недели, последняя тренировка и
- * неразобранные — те, на которые нет записи журнала, — и история упражнений программы.
+ * журнал (действующие решения любой давности целиком, пересмотренные за окно — строкой), программа
+ * сейчас (по строке на упражнение: последний факт, план, действующее решение), недели, сон за 4
+ * недели, последняя тренировка и неразобранные — те, на которые нет записи журнала, — и история
+ * упражнений программы.
  */
-class BriefCmd : ApiCommand("brief", "Сводка для агента перед планом или разбором: профиль, планы, журнал, недели, сон, тренировки, история") {
+class BriefCmd : ApiCommand("brief", "Сводка для агента перед планом или разбором: профиль, планы, журнал, программа сейчас, недели, сон, тренировки, история") {
     private val days by option("--days", help = "окно журнала, тренировок и истории, по умолчанию 30").int().restrictTo(1, 365).default(30)
     private val weeks by option("--weeks", help = "сколько недель, по умолчанию 8").int().restrictTo(1, 104).default(8)
 
@@ -225,7 +230,11 @@ class BriefCmd : ApiCommand("brief", "Сводка для агента пере�
         val reviewed = entries.mapNotNull { it.workoutId }.toSet()
         val unreviewed = workouts.drop(1).filter { it.id !in reviewed }
         val history = api.history(since = since)
-        val names = names(api, entries.flatMap { it.exerciseIds } + plans.flatMap { p -> p.body.equipment.mapNotNull { it.exerciseId } })
+        // Названия из истории уже есть: запрашиваем только упражнения журнала, шагов оборудования и новые в планах
+        val planned = plans.filter { it.status != PlanStatus.STARTED }
+            .flatMap { p -> p.body.blocks.filter { it.role == BlockRole.MAIN }.flatMap { b -> b.items.map { it.exerciseId } } }
+        val names = names(api, entries.flatMap { it.exerciseIds } + plans.flatMap { p -> p.body.equipment.mapNotNull { it.exerciseId } } +
+            (planned - history.map { it.exerciseId }.toSet()))
         // Сервер без /health (ещё не обновлён) — раздел пустой, brief работает
         val health = runCatching { api.health(today.minus(DatePeriod(days = BRIEF_HEALTH_DAYS - 1)), today) }.getOrNull()
 
@@ -254,6 +263,8 @@ class BriefCmd : ApiCommand("brief", "Сводка для агента пере�
                     },
                 ).joinToString("\n\n")
             },
+            // Состояние программы одним взглядом; подробности — в журнале выше и в истории ниже
+            "## программа сейчас — последний факт | план | действующее решение" to programText(history, plans, entries) { names[it] },
             "## недели" to ws.toText(),
             "## сон и восстановление за $BRIEF_HEALTH_DAYS дн." to (health?.toText(lines = BRIEF_HEALTH_LINES) ?: "сервер не отдал данные сна"),
             "## тренировки: последняя и неразобранные" to buildList {

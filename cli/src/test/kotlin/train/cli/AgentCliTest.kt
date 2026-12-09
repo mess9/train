@@ -15,6 +15,12 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.builtins.ListSerializer
+import train.core.Block
+import train.core.BlockItem
+import train.core.DoneSet
+import train.core.HistorySession
+import train.core.Rating
+import train.core.TargetSet
 import train.core.Comparison
 import train.core.Exercise
 import train.core.HealthDay
@@ -176,9 +182,9 @@ class AgentCliTest {
         assertTrue(r.stdout.startsWith("## профиль\nоборудование: гантели до 15 кг\n\n## планы\n—"), r.stdout)
         // Старый сервер без /health — раздел есть, brief не падает
         assertTrue("## сон и восстановление за 28 дн.\nсервер не отдал данные сна" in r.stdout, r.stdout)
-        for (s in listOf("## журнал", "## недели", "## тренировки: последняя и неразобранные", "## история упражнений программы за 30 дн.")) {
-            assertTrue(s in r.stdout, s)
-        }
+        val order = listOf("## журнал", "## программа сейчас — последний факт | план | действующее решение\n—", "## недели",
+            "## тренировки: последняя и неразобранные", "## история упражнений программы за 30 дн.").map { r.stdout.indexOf(it) }
+        assertTrue(order.all { it >= 0 } && order == order.sorted(), r.stdout)
         assertEquals(
             listOf("/api/profile", "/api/plans", "/api/journal", "/api/journal", "/api/stats/weeks", "/api/workouts", "/api/history", "/api/health"),
             requests.map { it.url.encodedPath },
@@ -212,6 +218,38 @@ class AgentCliTest {
         assertTrue("### пересмотренные за 30 дн. — кратко; целиком: gym journal list --from " in r.stdout, r.stdout)
         assertTrue("\n11.11 [Жим] «держать 40 кг»\n" in r.stdout, r.stdout)
         assertTrue("два ✕ на 10-м" !in r.stdout, r.stdout)
+    }
+
+    @Test
+    fun briefShowsProgram() {
+        val plank = Exercise(newId(), "Планка", recordType = RecordType.TIME)
+        val plan = Plan(newId(), LocalDate(2026, 11, 14), "План", 1, PlanBody(listOf(Block(items = listOf(
+            BlockItem(exerciseId = bench.id, sets = listOf(TargetSet(weight = 45.0, repsMin = 8, repsMax = 10, rir = 2))),
+            BlockItem(exerciseId = plank.id, sets = listOf(TargetSet(seconds = 30))),
+        )))), PlanStatus.PLANNED)
+        val history = ExerciseHistory(bench.id, "Жим", RecordType.WEIGHT_REPS, sessions = 1, first = LocalDate(2026, 11, 11),
+            recent = listOf(HistorySession(newId(), LocalDate(2026, 11, 11), listOf(DoneSet(1, RecordType.WEIGHT_REPS, weight = 45.0, reps = 10, rating = Rating.NORMAL)), liked = true)))
+        val entry = JournalEntry(newId(), LocalDate(2026, 11, 12), "держать 45 кг", "три ✓", "два ✕", exerciseIds = listOf(bench.id), createdAt = Instant.parse("2026-11-12T12:00:00Z"))
+        val r = run("brief") { req ->
+            when (req.url.encodedPath) {
+                "/api/profile" -> "{}"
+                "/api/plans" -> TrainJson.encodeToString(ListSerializer(Plan.serializer()), listOf(plan))
+                "/api/history" -> TrainJson.encodeToString(ListSerializer(ExerciseHistory.serializer()), listOf(history))
+                "/api/journal" -> TrainJson.encodeToString(ListSerializer(JournalEntry.serializer()), listOf(entry))
+                "/api/exercises/${bench.id}" -> TrainJson.encodeToString(Exercise.serializer(), bench)
+                "/api/exercises/${plank.id}" -> TrainJson.encodeToString(Exercise.serializer(), plank)
+                else -> "[]"
+            }
+        }
+        assertEquals(0, r.statusCode, r.stderr)
+        assertTrue(
+            "## программа сейчас — последний факт | план | действующее решение\n" +
+                "Жим ♥ 11.11: 11.11 45кг: 10✓ | план сб 14.11: 45кг 8–10 r2 | решение 12.11: «держать 45 кг»\n" +
+                "Планка: не делал | план сб 14.11: 30с | решения нет\n\n## недели" in r.stdout,
+            r.stdout,
+        )
+        // Название нового упражнения — один запрос; упражнения из истории за названием не ходят
+        assertEquals(1, requests.count { it.url.encodedPath == "/api/exercises/${plank.id}" })
     }
 
     @Test

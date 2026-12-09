@@ -130,4 +130,60 @@ class AgentTextTest {
         val long = j.copy(decision = "а".repeat(JOURNAL_SHORT_DECISION + 20), exerciseIds = emptyList())
         assertEquals("11.11 «${"а".repeat(JOURNAL_SHORT_DECISION)}…»", listOf(long).toShortText())
     }
+
+    private fun session(day: Int, vararg sets: DoneSet, trend: Trend? = null, liked: Boolean = false, disliked: Boolean = false) =
+        HistorySession(newId(), LocalDate(2026, 11, day), sets.toList(), trend = trend, liked = liked, disliked = disliked)
+
+    private fun plan(day: Int, status: PlanStatus, vararg blocks: Block) =
+        Plan(newId(), LocalDate(2026, 11, day), null, 1, PlanBody(blocks.toList()), status)
+
+    private fun main(vararg items: BlockItem) = Block(items = items.toList())
+
+    private fun decision(day: Int, text: String, vararg ids: kotlin.uuid.Uuid, revisedBy: kotlin.uuid.Uuid? = null, minute: Int = 0) =
+        JournalEntry(newId(), LocalDate(2026, 11, day), text, "факт", "условие", exerciseIds = ids.toList(), revisedBy = revisedBy, createdAt = T0 + minute.minutes)
+
+    @Test
+    fun programNow() {
+        val press = newId()
+        val squat = newId()
+        val plank = newId()
+        val bug = newId()
+        val warm = newId()
+        val t = TargetSet(weight = 12.0, repsMin = 8, repsMax = 10, rir = 2)
+        val history = listOf(
+            // Без плана: выпал из программы, отметки — последняя по дате
+            ExerciseHistory(bug, "Жук", RecordType.REPS, sessions = 2, recent = listOf(session(14, done(null, 10), disliked = true), session(7, done(null, 12), liked = true))),
+            ExerciseHistory(squat, "Присед", RecordType.WEIGHT_REPS, sessions = 1, recent = listOf(session(18, done(14.0, 15)))),
+            ExerciseHistory(press, "Жим", RecordType.WEIGHT_REPS, sessions = 5, sinceRecord = 4,
+                recent = listOf(session(20, done(12.0, 10), done(12.0, 9, Rating.HARD), trend = Trend.DOWN)),
+                earlier = listOf(HistoryMonth("2026-10", 1, session(3, done(10.0, 12), liked = true)))),
+        )
+        val plans = listOf(
+            plan(25, PlanStatus.PLANNED, main(BlockItem(exerciseId = squat, sets = listOf(t.copy(weight = 14.0))), BlockItem(exerciseId = press, sets = listOf(t)))),
+            plan(22, PlanStatus.PLANNED,
+                Block(role = BlockRole.WARMUP, items = listOf(BlockItem(exerciseId = warm, sets = listOf(TargetSet(seconds = 60))))),
+                main(BlockItem(exerciseId = press, sets = listOf(t, t)), BlockItem(exerciseId = plank, sets = listOf(TargetSet(seconds = 15)))),
+                main(BlockItem(exerciseId = press, sets = listOf(t.copy(repsMin = 12, repsMax = 12))))),
+            // Начатый план — уже факт, а не программа
+            plan(20, PlanStatus.STARTED, main(BlockItem(exerciseId = bug, sets = listOf(t)))),
+        )
+        val revisor = newId()
+        val journal = listOf(
+            decision(19, "жим старое", press, revisedBy = revisor),
+            decision(18, "жим раньше", press),
+            decision(20, "жим 12 кг до 2×10\nпотом 14", press, minute = 1),
+            decision(20, "присед " + "я".repeat(JOURNAL_SHORT_DECISION), squat, press),
+        )
+        val names = mapOf(plank to "Планка")
+        assertEquals(
+            """
+            Жим ♥ 03.11: 20.11 12кг: 10✓ 9✕ ▼ · плато 4 | план вс 22.11: 2× 12кг 8–10 r2, 12кг 12 r2; ср 25.11 | решение 20.11 (ещё действующих: 2): «жим 12 кг до 2×10 / потом 14»
+            Планка: не делал | план вс 22.11: 15с | решения нет
+            Присед: 18.11 14кг: 15✓ | план ср 25.11: 14кг 8–10 r2 | решение 20.11: «присед ${"я".repeat(JOURNAL_SHORT_DECISION - 7)}…»
+            Жук 👎 14.11: 14.11 10✓ | нет в планах | решения нет
+            """.trimIndent(),
+            programText(history, plans, journal) { names[it] },
+        )
+        assertEquals("", programText(emptyList(), emptyList(), emptyList()))
+    }
 }
