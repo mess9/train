@@ -12,7 +12,7 @@ CLI `gym`: пишешь планы, читаешь факт, решаешь, ч�
 
 ## Запуск
 
-Скилл лежит в репозитории train (`.claude/skills/gym`), у владельца — `C:\java\my\train`.
+Скилл лежит в репозитории train (`.agents/skills/gym`), у владельца — `C:\java\my\train`.
 `gym`, если он в `PATH`, иначе `cli/build/install/gym/bin/gym` в корне репозитория (собрать —
 `./gradlew :cli:installDist`). Адрес сервера и ключ — в `~/.config/gym/config` (`url=`, `key=`);
 нет файла — спроси их у владельца. Вывод — JSON в stdout, кроме команд ниже; ошибка —

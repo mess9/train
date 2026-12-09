@@ -26,7 +26,7 @@ kotlin {
 tasks.test {
     useJUnitPlatform()
     // Тест читает JSON-пример из skill: правка документа тоже должна сбрасывать кэш тестов.
-    inputs.file(rootProject.layout.projectDirectory.file(".claude/skills/gym/SKILL.md"))
+    inputs.file(rootProject.layout.projectDirectory.file(".agents/skills/gym/SKILL.md"))
         .withPropertyName("gymSkill").withPathSensitivity(PathSensitivity.RELATIVE)
 }
 

@@ -21,7 +21,7 @@ RUN --mount=type=cache,target=/root/.gradle \
 # Тесты без Postgres: core, client, cli. Результат нужен только в кэше BuildKit:
 # docker buildx build --target test --output type=cacheonly .
 FROM build AS test
-COPY .claude/skills/gym/SKILL.md .claude/skills/gym/SKILL.md
+COPY .agents/skills/gym/SKILL.md .agents/skills/gym/SKILL.md
 RUN --mount=type=cache,target=/root/.gradle \
     sh gradlew --no-daemon :core:jvmTest :client:jvmTest :cli:test
 

@@ -4,8 +4,9 @@
 .git/
 .idea/
 .claude/
+.agents/
 # CLI-тест проверяет JSON-пример из skill; остальные настройки агента в контекст не входят.
-!.claude/skills/gym/SKILL.md
+!.agents/skills/gym/SKILL.md
 spike/
 docs/
 *.env

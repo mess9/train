@@ -92,7 +92,7 @@ class CliTest {
     @Test
     fun skillPlanExampleIsAcceptedAndEquipmentIsSent() {
         val skill = generateSequence(Path.of("").toAbsolutePath()) { it.parent }
-            .map { it.resolve(".claude/skills/gym/SKILL.md") }.first { Files.exists(it) }
+            .map { it.resolve(".agents/skills/gym/SKILL.md") }.first { Files.exists(it) }
         val example = Files.readString(skill).substringAfter("```json").substringBefore("```")
         // В документации ID упражнений — понятные агенту подстановки.
         val ids = Regex("<[^>]+>").findAll(example).map { it.value }.distinct().associateWith { newId().toString() }

@@ -13,10 +13,19 @@
 | `app` | Compose Multiplatform, wasmJs — PWA для телефона |
 
 `spike/` — отдельная проверка Compose/Wasm на телефоне (шаг 0 плана), в сборку не входит.
-`.claude/skills/gym/` — скилл для агента: рабочий цикл и формат плана в `SKILL.md`, темы по
-файлам рядом (упражнения и картинки, замеры и фото, импорт и пользователи).
-Claude Code в клоне подхватывает его сам; глобально (из любой папки, в Codex) — например,
-`skillshare link .claude/skills/gym --name gym`.
+## Агенты
+
+Инструкции для агента — `AGENTS.md`, skills — `.agents/skills/`; `gym` — skill тренера: рабочий
+цикл и формат плана в `SKILL.md`, темы по файлам рядом (упражнения и картинки, замеры и фото,
+импорт и пользователи). Codex читает их сам. Claude Code ищет `CLAUDE.md` и `.claude/skills` —
+создай их в клоне (в git их нет):
+
+```powershell
+Set-Content CLAUDE.md "@AGENTS.md"
+New-Item -ItemType Junction .claude/skills -Target .agents/skills
+```
+
+Глобально, из любой папки, — например, `skillshare link .agents/skills/gym --name gym`.
 
 Справочник упражнений — в базе, свежий сервер стартует с пустым. Картинки и шаги техники
 приходят из внешнего датасета: где взять и как подключить — [docs/dataset.md](docs/dataset.md).

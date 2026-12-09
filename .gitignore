@@ -7,6 +7,9 @@ local.properties
 *.env
 !*.env.example
 .claude/settings.local.json
+# Агент-нейтрально: основные — AGENTS.md и .agents/skills; Claude Code — локально, README «Агенты»
+/CLAUDE.md
+/.claude/skills
 
 # Каталоги конвертера с личными данными — вне репозитория (ADR 0013)
 /import/*/
