@@ -15,6 +15,7 @@ import io.ktor.http.headersOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 import kotlinx.serialization.builtins.ListSerializer
+import train.core.BODYWEIGHT
 import train.core.Block
 import train.core.BlockItem
 import train.core.DoneSet
@@ -31,6 +32,7 @@ import train.core.HealthReport
 import train.core.ExerciseHistory
 import train.core.JournalEntry
 import train.core.JournalPut
+import train.core.Measurement
 import train.core.Profile
 import train.core.Plan
 import train.core.PlanBody
@@ -160,12 +162,15 @@ class AgentCliTest {
         val r = run("brief") { req ->
             when (req.url.encodedPath) {
                 "/api/profile" -> "{}"
+                "/api/measurements" -> TrainJson.encodeToString(ListSerializer(Measurement.serializer()),
+                    listOf(Measurement(newId(), BODYWEIGHT, 80.5, "kg", Instant.parse("2026-11-11T10:00:00Z"))))
                 "/api/plans" -> TrainJson.encodeToString(ListSerializer(Plan.serializer()), listOf(plan))
                 "/api/exercises/${bench.id}" -> TrainJson.encodeToString(Exercise.serializer(), bench)
                 else -> "[]"
             }
         }
         assertEquals(0, r.statusCode, r.stderr)
+        assertTrue("\nвес тела 80.5 кг" in r.stdout, r.stdout)
         assertTrue("\n  Начало → гантели 2×12,5\n  Жим → гриф 1×15\n  Круг 2 → доска" in r.stdout, r.stdout)
         assertEquals(1, requests.count { it.url.encodedPath == "/api/exercises/${bench.id}" })
     }
@@ -182,13 +187,14 @@ class AgentCliTest {
         // Легенда — в самом выводе; под каждым заголовком — строка «> …» о том, как читать раздел
         assertTrue(r.stdout.startsWith("## легенда\nОценки:"), r.stdout)
         assertTrue("\nоборудование: гантели до 15 кг\n\n## планы с недели назад\n> overdue" in r.stdout, r.stdout)
+        assertTrue("\nвес тела неизвестен" in r.stdout, r.stdout)
         // Старый сервер без /health — раздел есть, brief не падает
         assertTrue("дольше — gym health days --days 60\nсервер не отдал данные сна" in r.stdout, r.stdout)
         val order = listOf("## профиль\n> ", "## журнал", "## программа сейчас", "для закрытия\n—", "## недели",
             "## тренировки: последняя и неразобранные", "## история упражнений программы за 30 дн.").map { r.stdout.indexOf(it) }
         assertTrue(order.all { it >= 0 } && order == order.sorted(), r.stdout)
         assertEquals(
-            listOf("/api/profile", "/api/plans", "/api/journal", "/api/journal", "/api/stats/weeks", "/api/workouts", "/api/history", "/api/health"),
+            listOf("/api/profile", "/api/measurements", "/api/plans", "/api/journal", "/api/journal", "/api/stats/weeks", "/api/workouts", "/api/history", "/api/health"),
             requests.map { it.url.encodedPath },
         )
         val (active, recent) = requests.filter { it.url.encodedPath == "/api/journal" }

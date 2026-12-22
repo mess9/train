@@ -261,7 +261,7 @@ abstract class ExerciseFields(name: String, about: String) : ApiCommand(name, ab
     protected val type by option("--type", help = "тип записи").recordType()
     protected val implements by option("--implements", help = "снарядов: 1 или 2 (две гантели)").int()
     protected val perSide by option("--per-side", help = "повторы на каждую сторону").nullableFlag("--no-per-side")
-    protected val bodyweightFactor by option("--bodyweight-factor", help = "доля веса тела в объёме: отжимания 0.65, подтягивания 1, подъём коленей 0.3; 0 — не считать").double()
+    protected val bodyweightFactor by option("--bodyweight-factor", help = "доля веса тела в объёме: отжимания 0.65, подтягивания 1, подъём коленей 0.2; 0 — не считать").double()
     protected val equipment by option("--equipment")
     protected val primary by option("--primary", help = "основные мышцы через запятую").convert { it.split(',').map(String::trim) }
     protected val secondary by option("--secondary", help = "вспомогательные мышцы через запятую").convert { it.split(',').map(String::trim) }

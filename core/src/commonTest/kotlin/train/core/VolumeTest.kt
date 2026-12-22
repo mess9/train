@@ -29,8 +29,10 @@ class VolumeTest {
         assertEquals(0.65 * 80 * 20, set(RecordType.REPS, reps = 20).volume(pushUp, 80.0))
         // Жилет 10 кг поверх доли веса
         assertEquals((0.65 * 80 + 10) * 20, set(RecordType.REPS, reps = 20, extra = 10.0).volume(pushUp, 80.0))
-        // Доля есть, веса нет — неизвестно
-        assertNull(set(RecordType.REPS, reps = 20).volume(pushUp, null))
+        // Доля есть, взвешиваний нет совсем — собственный вес ноль, доп. вес остаётся
+        assertEquals(0.0, set(RecordType.REPS, reps = 20).volume(pushUp, null))
+        assertEquals(10.0 * 20, set(RecordType.REPS, reps = 20, extra = 10.0).volume(pushUp, null))
+        assertNull(set(RecordType.REPS).volume(pushUp, null))
     }
 
     @Test
