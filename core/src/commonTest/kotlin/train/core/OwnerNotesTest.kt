@@ -95,7 +95,12 @@ class OwnerNotesTest {
         assertEquals(82.0, bodyweightFor(w, listOf(before)))
         assertEquals(80.5, bodyweightFor(w, listOf(before, after, waist)))
         assertEquals(82.0, bodyweightFor(w, listOf(before, after.copy(deleted = true))))
-        assertNull(bodyweightFor(w, listOf(after.copy(workoutId = null))), "без привязки замер после старта не берётся")
+        val later = after.copy(workoutId = null)
+        assertEquals(82.0, bodyweightFor(w, listOf(before, later)), "без привязки замер после старта прежний не вытесняет")
+        // Взвешиваний до тренировки нет — ближайшее после неё, а не самое свежее
+        val latest = Measurement(newId(), BODYWEIGHT, 78.0, "kg", T0 + 700.hours)
+        assertEquals(80.5, bodyweightFor(w, listOf(latest, later, waist)))
+        assertNull(bodyweightFor(w, listOf(waist)))
 
         val c = compare(w, emptyList(), emptyMap(), measurements = listOf(before, after, waist), heightCm = 180.0)
         assertEquals(listOf(after.id, waist.id).toSet(), c.measurements.map { it.id }.toSet())

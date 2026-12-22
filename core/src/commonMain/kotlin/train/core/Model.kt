@@ -50,7 +50,7 @@ data class Exercise(
     val perSide: Boolean = false,
     /**
      * Какую долю собственного веса поднимаешь в повторе: отжимания ≈ 0,65, подтягивания ≈ 1,
-     * брусья ≈ 0,9, присед без веса ≈ 0,7. Входит в объём. `null` — собственный вес не считается.
+     * брусья ≈ 0,9, присед без веса ≈ 0,7. Входит в объём. `null` или 0 — собственный вес не считается.
      */
     val bodyweightFactor: Double? = null,
     /**
@@ -144,13 +144,15 @@ data class Measurement(
 }
 
 /**
- * Вес тела для объёма тренировки: взвешивание на этой тренировке, иначе последнее до её старта.
- * Взвешивание после тренировки ближе к весу на ней, чем недельной давности.
+ * Вес тела для объёма и оценок тренировки: взвешивание на этой тренировке, иначе последнее до её
+ * старта, иначе первое после — приблизительный объём лучше неизвестного. `null` — взвешиваний нет
+ * совсем. Взвешивание сразу после тренировки ближе к весу на ней, чем недельной давности.
  */
 fun bodyweightFor(workout: Workout, measurements: List<Measurement>): Double? {
     val weights = measurements.filter { it.type == BODYWEIGHT && !it.deleted }
     return (weights.filter { it.workoutId == workout.id }.maxByOrNull { it.measuredAt }
-        ?: weights.filter { it.measuredAt <= workout.startedAt }.maxByOrNull { it.measuredAt })?.value
+        ?: weights.filter { it.measuredAt <= workout.startedAt }.maxByOrNull { it.measuredAt }
+        ?: weights.minByOrNull { it.measuredAt })?.value
 }
 
 /** Сколько после завершения замер ещё относится к тренировке. */

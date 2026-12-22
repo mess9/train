@@ -11,7 +11,6 @@ import jakarta.ws.rs.QueryParam
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.minus
 import train.core.API_PREFIX
-import train.core.BODYWEIGHT
 import train.core.ExerciseHistory
 import train.core.HISTORY_RECENT
 import train.core.JournalEntry
@@ -162,9 +161,7 @@ class HistoryResource(
         ) { it.setFact() }
         val workouts = if (sets.isEmpty()) emptyList()
         else db.list("select * from workout where id = any(?)", UuidList(sets.map { it.workoutId }.toSet())) { it.workout() }
-        val weights = db.list(
-            "select * from measurement where user_id = ? and type = ? and not deleted order by measured_at", user.id, BODYWEIGHT,
-        ) { it.measurement() }
+        val weights = store.weighings(user.id)
         val journal = db.list(
             "$JOURNAL_SELECT where j.user_id = ? and j.deleted_at is null and j.exercise_ids && ?", user.id, UuidList(exerciseIds),
         ) { it.journalEntry() }

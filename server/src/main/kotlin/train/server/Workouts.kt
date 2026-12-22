@@ -24,6 +24,7 @@ import train.core.SyncPut
 import train.core.Workout
 import train.core.WorkoutDetail
 import train.core.WorkoutLayout
+import train.core.bodyweightFor
 import train.core.compare
 
 @Path("$API_PREFIX/workouts")
@@ -214,8 +215,8 @@ class WorkoutResource(
     }
 
     /**
-     * План против факта по снимку в раскладке; прошлое — до старта, вес тела — взвешивание на
-     * тренировке или последнее до старта, рост — из профиля.
+     * План против факта по снимку в раскладке; прошлое — до старта, вес тела — по [bodyweightFor],
+     * рост — из профиля.
      */
     @GET
     @Path("{id}/compare")
@@ -229,7 +230,7 @@ class WorkoutResource(
             facts = facts,
             exercises = store.exercises(user.id, exerciseIds.toSet()),
             previous = store.lastSets(user.id, exerciseIds.toSet(), before = w.startedAt, exclude = w.id),
-            bodyweight = store.bodyweight(user.id, w),
+            bodyweight = bodyweightFor(w, store.weighings(user.id)),
             heightCm = store.profile(user.id).heightCm,
             measurements = store.measurementsOf(user.id, w.id),
             best = store.records(user.id, exerciseIds.toSet(), exclude = w.id, before = w.startedAt),

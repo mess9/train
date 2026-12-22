@@ -1,8 +1,10 @@
 package train.core
 
+import kotlinx.datetime.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.time.Duration.Companion.hours
 
 class VolumeTest {
     private fun set(type: RecordType, weight: Double? = null, reps: Int? = null, extra: Double? = null, seconds: Int? = null, perSide: Boolean = false) =
@@ -55,6 +57,38 @@ class VolumeTest {
         assertEquals(true, set(RecordType.REPS, reps = 20).hasVolume(pushUp))
         assertEquals(true, set(RecordType.WEIGHT_REPS, reps = 10).hasVolume(exercise("Тяга")))
         assertEquals(false, set(RecordType.WEIGHT_TIME, weight = 20.0, seconds = 40).hasVolume(exercise("Фермер")))
+    }
+
+    @Test
+    fun zeroShareIsNoShare() {
+        val rope = exercise("Скакалка", type = RecordType.REPS, bodyweightFactor = 0.0)
+        assertEquals(false, set(RecordType.REPS, reps = 100).hasVolume(rope))
+        assertEquals(5.0 * 10, set(RecordType.REPS, reps = 10, extra = 5.0).volume(rope, null))
+        val reps = set(RecordType.REPS, reps = 100)
+        assertEquals(ScoredSet(100.0, ScoreUnit.REPS), scoredSet(reps.toDone(rope.id), 0.0, 80.0))
+    }
+
+    /** Итог тренировки, список истории, сводка и рекорд — одно число, даже если взвешивание позже тренировки. */
+    @Test
+    fun laterWeighingGivesOneVolumeEverywhere() {
+        val pushUp = exercise("Отжимания", type = RecordType.REPS, bodyweightFactor = 0.65)
+        val i = item(pushUp, TargetSet(repsMax = 20))
+        val w = workout(block(i))
+        val sets = listOf(w.fact(i, 1, reps = 20))
+        val catalog = mapOf(pushUp.id to pushUp)
+        val weights = listOf(Measurement(newId(), BODYWEIGHT, 80.0, "kg", T0 + 72.hours))
+        val expected = 0.65 * 80 * 20
+
+        val c = compare(w, sets, catalog, bodyweight = bodyweightFor(w, weights))
+        assertEquals(expected, c.totals.volumeKg)
+        assertEquals(0, c.totals.volumeUnknownSets)
+        assertEquals(WorkoutVolume(w.id, expected), workoutVolumes(listOf(w), sets, catalog, weights).single())
+        val day = w.localDate(TimeZone.UTC)
+        assertEquals(expected, stats(day, day, listOf(w), sets, catalog, weights).volumeKg)
+        val best = records(listOf(w), sets, catalog, weights)
+        assertEquals(expected, best.volume?.volumeKg)
+        // Оценка подхода — в тех же единицах, что рекорд
+        assertEquals(best.exercises.single().score, history(listOf(pushUp.id), listOf(w), sets, catalog, weights).single().record?.score)
     }
 
     @Test

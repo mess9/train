@@ -59,10 +59,7 @@ class Store(private val db: Db, private val days: Days) {
         val sets = if (workouts.isEmpty()) emptyList() else db.list(
             "select * from workout_set where workout_id = any(?) and done and not deleted", UuidList(workouts.map { it.id }),
         ) { it.setFact() }
-        val weights = db.list(
-            "select * from measurement where user_id = ? and type = ? and not deleted order by measured_at", userId, BODYWEIGHT,
-        ) { it.measurement() }
-        return records(workouts, sets, exercises(userId, sets.map { it.exerciseId }.toSet()), weights, days.zone, ids)
+        return records(workouts, sets, exercises(userId, sets.map { it.exerciseId }.toSet()), weighings(userId), days.zone, ids)
     }
 
     fun exercises(userId: Uuid, ids: Collection<Uuid>): Map<Uuid, Exercise> =
@@ -111,14 +108,10 @@ class Store(private val db: Db, private val days: Days) {
         userId, workoutId,
     ) { it.measurement() }
 
-    /** Вес тела для объёма — по правилу [bodyweightFor]: взвешивание на тренировке или последнее до старта. */
-    fun bodyweight(userId: Uuid, w: Workout): Double? {
-        val before = db.list(
-            "select * from measurement where user_id = ? and type = ? and not deleted and measured_at <= ? order by measured_at desc limit 1",
-            userId, BODYWEIGHT, w.startedAt,
-        ) { it.measurement() }
-        return bodyweightFor(w, before + measurementsOf(userId, w.id))
-    }
+    /** Все взвешивания: [bodyweightFor] берёт и более поздние, если до тренировки их не было. */
+    fun weighings(userId: Uuid): List<Measurement> = db.list(
+        "select * from measurement where user_id = ? and type = ? and not deleted order by measured_at", userId, BODYWEIGHT,
+    ) { it.measurement() }
 
     /** Записи пульса, задевающие отрезок: запись браслета начинается до тренировки и длится дольше суток вряд ли. */
     fun heartRate(userId: Uuid, from: Instant, to: Instant): List<HealthRecord> = db.list(

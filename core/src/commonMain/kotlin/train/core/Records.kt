@@ -79,8 +79,7 @@ fun records(
     val past = workouts.filter { !it.deleted && it.id != exclude && (before == null || it.startedAt < before) }
     val byId = past.associateBy { it.id }
     val wanted = ids?.toSet()
-    val firstWeight = measurements.filter { it.type == BODYWEIGHT && !it.deleted }.minByOrNull { it.measuredAt }?.value
-    val bodyweight = past.associate { it.id to (bodyweightFor(it, measurements) ?: firstWeight) }
+    val bodyweight = past.associate { it.id to bodyweightFor(it, measurements) }
     val best = sets.filter { it.done && !it.deleted && it.workoutId in byId && (wanted == null || it.exerciseId in wanted) }
         .sortedWith(compareBy({ byId.getValue(it.workoutId).startedAt }, { it.doneAt }, { it.setNo }))
         .mapNotNull { f ->
