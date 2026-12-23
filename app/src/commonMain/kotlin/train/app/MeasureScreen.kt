@@ -162,13 +162,13 @@ fun Measurements(app: AppState) {
         }
         when {
             photos.isNotEmpty() -> PhotoGallery(app, photos)
-            app.progress.photosLoaded -> Txt("Фото ещё нет. Снимок из галереи можно отнести к прошлому дню", T.meta)
+            app.progress.photosLoaded -> Blank("Фото ещё нет. Снимок из галереи можно отнести к прошлому дню")
             app.link != Link.ONLINE -> Txt("Фото хранятся на сервере — покажу, когда будет связь", T.meta)
         }
 
         Section("Раньше")
         val days = all.groupBy { it.measuredAt.date() }.entries.sortedByDescending { it.key }.take(12)
-        if (days.isEmpty()) Txt("Замеров ещё нет", T.meta)
+        if (days.isEmpty()) Blank("Замеров ещё нет")
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             days.forEach { (day, ms) ->
                 val text = dayFields.mapNotNull { f -> ms.filter { it.type == f.type }.maxByOrNull { it.measuredAt }?.let { "${f.short} ${num(it.value)}${unitRu(f.unit)}" } }
@@ -202,7 +202,7 @@ private fun changeText(delta: Double, unit: String, points: List<Measurement>, i
 private fun WeightCard(all: List<Measurement>, from: LocalDate, period: StatsPeriod) {
     val (points, inPeriod) = weightPoints(all, from)
     if (points.isEmpty()) {
-        Txt("Взвешиваний ещё нет", T.meta)
+        Blank("Взвешиваний ещё нет")
         return
     }
     val smooth = remember(all) {
@@ -316,7 +316,7 @@ private fun BodyRow(app: AppState, field: MField, all: List<Measurement>, from: 
 private fun Loads(st: Stats) {
     Section("Нагрузка по мышцам")
     if (st.sets == 0) {
-        Txt("За период подходов нет", T.meta)
+        Blank("За период подходов нет")
         return
     }
     Surface(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp)) { BodyMap(st) } }

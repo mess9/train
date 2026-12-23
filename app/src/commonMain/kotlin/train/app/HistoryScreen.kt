@@ -76,7 +76,7 @@ fun History(app: AppState) {
         Header("Что было", "История")
         StatusTags(app)
         Gap(8.dp)
-        if (list.isEmpty()) Txt(if (app.cache.savedAt == null) "История ещё не загружена" else "Пока пусто", T.meta)
+        if (list.isEmpty()) Blank(if (app.cache.savedAt == null) "История ещё не загружена" else "Пока пусто")
         list.groupBy { (it.date ?: it.startedAt.date()).let { d -> d.year to d.month.ordinal } }.forEach { (ym, ws) ->
             GroupLabel("${monthsNom[ym.second]} ${ym.first}")
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

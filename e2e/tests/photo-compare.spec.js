@@ -209,6 +209,7 @@ test('фото до/после: одной фотографии недостат
   await expect(tile).toHaveCount(0);
   await expect(phone.button('Сравнить фото')).toHaveCount(0);
   await phone.tap(gallery);
+  await c.down(tile);
   await expect(tile).toBeVisible();
   await f.photo('2026-11-20', 'front', '#375848', 'NEW');
   await page.reload(); await phone.press('Замеры');

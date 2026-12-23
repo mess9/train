@@ -103,7 +103,7 @@ fun DumbbellScreen(app: AppState) {
         BackLink("Назад", app::back)
         Txt("Гантельбилдер", T.h1, Modifier.padding(top = 20.dp, bottom = 12.dp))
         if (gear == null) {
-            Txt("Эквипа нет. Его заносит тренер: грифы и блины с фактическим весом и толщиной.", T.meta)
+            Blank("Эквипа нет. Его заносит тренер: грифы и блины с фактическим весом и толщиной.")
             return@Page
         }
         // Грифа нет в наличии (count 0) — его не выбрать и веса на нём не считаются
@@ -356,16 +356,21 @@ internal fun DumbbellArt(gear: Gear, d: Dumbbell, modifier: Modifier, against: D
         val gBot = cy + gripH / 2
         drawRoundRect(skin(gTop, gBot), Offset(center.x - grip / 2, gTop), Size(grip, gripH), CornerRadius(gripH / 2))
         if (metal) {
-            // Насечка — косая сетка посередине рукояти
-            val k0 = center.x - grip * 0.3f
-            val k1 = center.x + grip * 0.3f
-            val ink = Color.Black.copy(alpha = 0.2f)
+            // Насечка — косая сетка от скругления до скругления: бороздка и светлая грань под ней
+            val span = grip / 2 - reach - 4.dp.toPx()
+            val k0 = center.x - span
+            val k1 = center.x + span
+            val ink = Color.Black.copy(alpha = 0.42f)
+            val edge = Color.White.copy(alpha = 0.3f)
+            val low = 0.7.dp.toPx()
             clipRect(k0, gTop, k1, gBot) {
                 var x = k0 - gripH
                 while (x < k1) {
+                    drawLine(edge, Offset(x, gTop + low), Offset(x + gripH, gBot + low), 0.6.dp.toPx())
+                    drawLine(edge, Offset(x + gripH, gTop + low), Offset(x, gBot + low), 0.6.dp.toPx())
                     drawLine(ink, Offset(x, gTop), Offset(x + gripH, gBot), 0.6.dp.toPx())
                     drawLine(ink, Offset(x + gripH, gTop), Offset(x, gBot), 0.6.dp.toPx())
-                    x += 2.5.dp.toPx()
+                    x += 3.5.dp.toPx()
                 }
             }
         } else {

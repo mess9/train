@@ -36,7 +36,7 @@ fun Thumb(app: AppState, ex: Exercise?, tint: Tint?, size: Dp = 52.dp, modifier:
             contentScale = ContentScale.Crop, colorFilter = if (grey) greyFilter else null,
         )
     } else {
-        Box(modifier.size(size).clip(shape).background(if (grey) C.DoneLine else tint?.line ?: C.Border), contentAlignment = Alignment.Center) {
+        Box(modifier.size(size).clip(shape).background(if (grey) C.DoneLine else tint?.line ?: C.Border).knurled(6.dp, clear = 0f), contentAlignment = Alignment.Center) {
             Ico(Icon.Dumbbell, if (size < 48.dp) 22.dp else 28.dp, if (grey) C.Done else tint?.tint ?: C.Muted, 1.6f)
         }
     }

@@ -139,7 +139,7 @@ internal fun ExerciseCard(
         current -> lerp(tint.card, tint.line, 0.65f)
         else -> tint.card.copy(alpha = 0.88f)
     }
-    val raised = if (current) Modifier.shadow(8.dp, RoundedCornerShape(12.dp)).metalRim(12.dp) else Modifier
+    val raised = if (current) Modifier.shadow(8.dp, RoundedCornerShape(12.dp)).livingRim(12.dp) else Modifier
     Surface(raised.fillMaxWidth(), card, radius = if (current) 12.dp else 10.dp) {
         Column {
             Row(Modifier.padding(start = 6.dp, top = if (current) 9.dp else 6.dp, bottom = 6.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

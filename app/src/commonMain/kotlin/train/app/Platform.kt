@@ -19,9 +19,12 @@ expect fun buzz()
 /** Отклик [h]: у PWA — толчки по его длительностям, у Android — свой эффект системы. Новый перебивает идущий. */
 internal expect fun vibrate(h: Haptic)
 
-/** Короткий звуковой сигнал. */
+/** Сигнал конца отдыха и таймера: гонг [Signal]. */
 expect fun beep()
 expect fun stopwatchTick(high: Boolean)
+
+/** Звон секундомера на каждой четверти минуты: [Signal.quarter]. */
+expect fun stopwatchRing()
 
 /** Система просит меньше движения: украшающие анимации не играют. */
 expect fun reducedMotion(): Boolean

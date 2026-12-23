@@ -9,16 +9,21 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -33,10 +38,13 @@ import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.LinearGradientShader
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RadialGradientShader
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -46,6 +54,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -125,22 +134,30 @@ private fun DrawScope.spot(color: Color, center: Offset, rx: Float, ry: Float) =
 
 /**
  * Кнопка из материала: светлая кромка, блик сверху, еле заметная тень; под пальцем проседает
- * на 1 dp. Отклик пальцу ([Haptic.Tick]) — как у [tap].
+ * на 1 dp. Отклик пальцу ([Haptic.Tick]) — как у [tap]. [held] — залипла: утоплена, пока включена.
  */
 @Composable
-fun Modifier.tactile(base: Color, radius: Dp = 8.dp, enabled: Boolean = true, onClick: () -> Unit): Modifier {
+fun Modifier.tactile(base: Color, radius: Dp = 8.dp, enabled: Boolean = true, held: Boolean = false, onClick: () -> Unit): Modifier {
     val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
+    val touched by source.collectIsPressedAsState()
+    val pressed = touched || held
     val shape = RoundedCornerShape(radius)
     return this
-        .offset { IntOffset(0, if (pressed) 1.dp.roundToPx() else 0) }
+        .offset { IntOffset(0, if (held) 2.dp.roundToPx() else if (pressed) 1.dp.roundToPx() else 0) }
         .drawBehind {
             if (!pressed && enabled) {
                 drawRoundRect(Color(0x55000000), Offset(0f, 1.5.dp.toPx()), size, CornerRadius(radius.toPx()))
             }
         }
         .clip(shape)
-        .drawBehind { face(base, radius.toPx(), pressed) }
+        .drawBehind {
+            face(base, radius.toPx(), pressed)
+            // Края гнезда отбрасывают тень на утопленную кнопку
+            if (held) {
+                drawRect(Brush.verticalGradient(listOf(Color(0x8C000000), Color.Transparent), 0f, 9.dp.toPx()), size = Size(size.width, 9.dp.toPx()))
+                drawRoundRect(Color(0x73000000), cornerRadius = CornerRadius(radius.toPx()), style = Stroke(3.dp.toPx()))
+            }
+        }
         .clickable(source, indication = null, enabled = enabled) {
             haptic(Haptic.Tick)
             onClick()
@@ -166,6 +183,44 @@ fun Modifier.recessed(bg: Color = C.Well, radius: Dp = 8.dp): Modifier = clip(Ro
     val px = 1.dp.toPx()
     drawRoundRect(Color(0x14FFFFFF), Offset(px / 2, px / 2), Size(size.width - px, size.height - px), CornerRadius(radius.toPx() - px / 2), style = Stroke(px))
 }
+
+/**
+ * Насечка — косая сетка, как на грифе: тёмная бороздка и светлая грань. Только там, где нет текста:
+ * [clear] — доля ширины от края, к которой сетка сходит на нет; 0 — ровная по всей площади.
+ */
+fun Modifier.knurled(step: Dp = 9.dp, clear: Float = 0.24f): Modifier = drawWithCache {
+    val s = step.toPx()
+    val w = 0.8.dp.toPx()
+    val lines = Path().apply {
+        var x = -size.height
+        while (x < size.width) {
+            moveTo(x, 0f); lineTo(x + size.height, size.height)
+            moveTo(x + size.height, 0f); lineTo(x, size.height)
+            x += s
+        }
+    }
+    fun ink(c: Color) = if (clear <= 0f) SolidColor(c) else Brush.horizontalGradient(
+        0f to c, clear to Color.Transparent, 1 - clear to Color.Transparent, 1f to c,
+    )
+    val groove = ink(Color(0x73000000))
+    val edge = ink(Color(0x1FFFFFFF))
+    // Сотня косых линий на каждый кадр маятника роняла частоту: сетка рисуется раз, дальше — картинка
+    val image = ImageBitmap(ceil(size.width).toInt().coerceAtLeast(1), ceil(size.height).toInt().coerceAtLeast(1))
+    CanvasDrawScope().draw(this, layoutDirection, Canvas(image), size) {
+        translate(0f, w) { drawPath(lines, edge, style = Stroke(w)) }
+        drawPath(lines, groove, style = Stroke(w))
+    }
+    // Кистью, а не drawImage: в вебе тот грузит картинку в видеокарту заново на каждый кадр
+    val brush = ShaderBrush(ImageShader(image))
+    onDrawBehind { drawRect(brush) }
+}
+
+/** Пустое место: данных ещё нет. Утопленная плашка с насечкой по краям. */
+@Composable
+fun Blank(text: String, modifier: Modifier = Modifier) = Box(
+    modifier.fillMaxWidth().heightIn(min = 72.dp).recessed(radius = 12.dp).knurled(clear = 0.2f).padding(horizontal = 56.dp, vertical = 14.dp),
+    contentAlignment = Alignment.Center,
+) { Txt(text, T.meta.copy(textAlign = TextAlign.Center)) }
 
 // Металл — акцент: не больше двух-трёх на экран, на кнопках его нет
 
@@ -196,6 +251,41 @@ fun Modifier.metalRim(radius: Dp, brush: Brush = rim): Modifier = drawWithConten
     val px = 1.dp.toPx()
     drawRoundRect(brush, Offset(px / 2, px / 2), Size(size.width - px, size.height - px), CornerRadius(radius.toPx() - px / 2), style = Stroke(px))
 }
+
+private const val RIM_TURN_MS = 12_000L
+
+/**
+ * Живая кромка текущего упражнения: блик медленно обходит карточку, будто вокруг ведут лампой.
+ * Экран на тренировке горит часами, поэтому кадров около 15 в секунду: на такой скорости
+ * разницы не видно, а каждая перерисовка — это весь холст, то есть батарея. Свёрнутое приложение кадров не получает и стоит.
+ */
+@Composable
+fun Modifier.livingRim(radius: Dp, width: Dp = 1.75.dp): Modifier {
+    var turn by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        if (reducedMotion()) return@LaunchedEffect
+        val start = withFrameMillis { it }
+        while (true) {
+            delay(60)
+            withFrameMillis { turn = (it - start) % RIM_TURN_MS / RIM_TURN_MS.toFloat() }
+        }
+    }
+    return drawWithContent {
+        drawContent()
+        val w = width.toPx()
+        // Тягуче: у углов блик задерживается, вдоль сторон проходит чуть быстрее
+        val angle = 125f + 360f * turn + 14f * sin(4 * PI.toFloat() * turn)
+        drawRoundRect(
+            metal(angle, *livingStops), Offset(w / 2, w / 2), Size(size.width - w, size.height - w),
+            CornerRadius(radius.toPx() - w / 2), style = Stroke(w),
+        )
+    }
+}
+
+private val livingStops = arrayOf(
+    0f to Color(0xFFF4F6F8), 0.14f to Color(0xFFB4BAC2), 0.34f to Color(0xFF565D66), 0.55f to Color(0xFF33383F),
+    0.76f to Color(0xFF59606A), 0.92f to Color(0xFFA4ABB4), 1f to Color(0xFF7B828B),
+)
 
 /** Цифры и заголовки с серебряным отливом. */
 fun TextStyle.silver(from: Color = Color.White, to: Color = Color(0xFF8B939D)): TextStyle =

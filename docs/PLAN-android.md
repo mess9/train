@@ -116,7 +116,7 @@ Android-часть открывать в Android Studio, если IDEA спот�
   (`serverConfigurable`), там же поля сервисного токена Cloudflare. В настройках — раздел
   «Сервер». OkHttp по редиректам не ходит: редирект — вход Access, клиент показывает «проверьте
   сервисный токен».
-- **Сигнал** — тот же «щёлк-дзынь», что у PWA: формулы Web Audio один раз в PCM, `AudioTrack`
+- **Сигнал** — тот же звон, что у PWA: PCM считает общий `Signal.kt`, играет `AudioTrack`
   (`Sound.kt`). `ToneGenerator` звучит иначе.
 - **Гифка** — `expect @Composable fun Gif`: в вебе прежний `<img>` поверх canvas, на Android —
   `AnimatedImageDrawable` в `ImageView`, без Coil. Картинки `/media/` OkHttp кэширует на диске

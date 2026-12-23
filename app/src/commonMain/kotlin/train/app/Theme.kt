@@ -105,6 +105,7 @@ object C {
     val Bar = Color(0xFF131417)
     val Dash = Color(0xFF3A3F46)
     val Lime = Color(0xFFC3E071)
+    val LimeHeld = Color(0xFFA6C05A)
     val OnLime = Color(0xFF111111)
     /** Оценки: легко — синий (можно больше), норм — зелёный, тяжело — красный. */
     val Easy = Color(0xFF7EA9D6)
@@ -292,11 +293,20 @@ fun Modifier.tapQuiet(onClick: () -> Unit) =
 enum class Kind { Primary, Ghost, Chip, ChipOn }
 
 @Composable
-fun Btn(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, kind: Kind = Kind.Primary, big: Boolean = false, enabled: Boolean = true) {
+fun Btn(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    kind: Kind = Kind.Primary,
+    big: Boolean = false,
+    enabled: Boolean = true,
+    /** Залипла: утоплена и темнее, пока включённое ею идёт. */
+    held: Boolean = false,
+) {
     val accent = enabled && (kind == Kind.Primary || kind == Kind.ChipOn)
     val chip = kind == Kind.Chip || kind == Kind.ChipOn
     Box(
-        modifier.tactile(if (accent) C.Lime else C.Key, enabled = enabled, onClick = onClick)
+        modifier.tactile(if (accent && held) C.LimeHeld else if (accent) C.Lime else C.Key, enabled = enabled, held = held, onClick = onClick)
             .padding(
                 horizontal = if (chip) 12.dp else 18.dp,
                 vertical = if (big) 16.dp else if (chip) 8.dp else 14.dp,

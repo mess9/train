@@ -69,7 +69,7 @@ fun ExerciseScreen(app: AppState, exerciseId: Uuid) {
         val mediaKey = ex?.mediaKey
         if (mediaKey != null) Gif(app, mediaKey, Modifier.fillMaxWidth().aspectRatio(1f))
         else Column(
-            Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(16.dp)).background(C.Panel),
+            Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(16.dp)).background(C.Panel).knurled(14.dp, clear = 0.3f),
             verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -124,7 +124,7 @@ private fun ExerciseHistoryView(app: AppState, ex: Exercise?, history: ExerciseH
         else if (history.sinceRecord >= 3 && history.hasComparablePlateau) Txt("Плато ${history.sinceRecord} ${plural(history.sinceRecord, "тренировка", "тренировки", "тренировок")}", T.meta, Modifier.padding(top = 4.dp))
     }
     if (history.sessions == 0) {
-        Txt("Выполненных подходов ещё нет", T.meta, Modifier.padding(top = 12.dp))
+        Blank("Выполненных подходов ещё нет", Modifier.padding(top = 12.dp))
         return
     }
     val scored = history.recent.mapNotNull { session ->

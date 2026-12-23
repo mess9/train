@@ -24,6 +24,8 @@ import kotlinx.browser.window
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.Rect
 import org.jetbrains.skia.Surface
+import org.khronos.webgl.Float32Array
+import org.khronos.webgl.set
 import train.core.Storage
 
 // PWA: функции window.bridge из index.html и API браузера
@@ -40,8 +42,17 @@ internal actual fun vibrate(h: Haptic) = pulse(h.on, h.pause, h.on2)
 private fun pulse(a: Int, pause: Int, b: Int): Unit = js("navigator.vibrate && navigator.vibrate(b > 0 ? [a, pause, b] : a)")
 
 /** Web Audio; звук разблокирован первым касанием (index.html). */
-actual fun beep(): Unit = js("window.bridge.beep()")
+actual fun beep() = playSamples(signalSamples, Signal.RATE)
+
+private val signalSamples by lazy { Signal.pcm.toFloats() }
+private val quarterSamples by lazy { Signal.quarter.toFloats() }
+
+private fun ShortArray.toFloats() = Float32Array(size).also { a -> forEachIndexed { i, v -> a[i] = v / 32768f } }
+
+private fun playSamples(samples: Float32Array, rate: Int): Unit = js("window.bridge.beep(samples, rate)")
+
 actual fun stopwatchTick(high: Boolean): Unit = js("window.bridge.stopwatchTick(high)")
+actual fun stopwatchRing() = playSamples(quarterSamples, Signal.RATE)
 
 actual fun reducedMotion(): Boolean = js("matchMedia('(prefers-reduced-motion: reduce)').matches")
 

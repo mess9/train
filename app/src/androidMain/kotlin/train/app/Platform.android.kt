@@ -91,6 +91,7 @@ internal actual fun vibrate(h: Haptic) {
 
 actual fun beep() = Sound.beep()
 actual fun stopwatchTick(high: Boolean) = Sound.stopwatchTick(high)
+actual fun stopwatchRing() = Sound.stopwatchRing()
 
 actual val mediaKeys: Boolean = true
 
