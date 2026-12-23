@@ -56,6 +56,10 @@ fun Root() {
         }
         val scope = rememberCoroutineScope()
         val app = remember { AppState(scope).also { it.start() } }
+        if (app.storageBlocked) {
+            Txt(app.storageWarning.orEmpty(), T.h1, Modifier.padding(24.dp))
+            return@Box
+        }
         BackProvider(app.backLayers) {
             val focus = LocalFocusManager.current
             val keyboardController = LocalSoftwareKeyboardController.current
@@ -80,7 +84,8 @@ fun Root() {
                 seen += keys
             }
             Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f)) {
+                app.storageWarning?.let { Txt("$it Ошибок: ${app.storageErrors}", T.meta, Modifier.padding(12.dp)) }
+                Box(Modifier.weight(1f).screenBackground(glow(screen))) {
                     saved.SaveableStateProvider(keys.last()) { when (screen) {
                         Screen.Home -> Home(app)
                         is Screen.PlanView -> PlanView(app, screen.id)
@@ -423,7 +428,7 @@ private fun TimerPresets(app: AppState) {
 @Composable
 private fun CheckRow(title: String, sub: String, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Card)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Panel)
             .then(if (enabled) Modifier.tap(onClick) else Modifier.alpha(0.5f)).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -1,6 +1,9 @@
 package train.server
 
+import io.micrometer.core.instrument.Metrics
 import jakarta.ws.rs.core.Response
+import kotlin.uuid.Uuid
+import org.jboss.logging.Logger
 import kotlinx.serialization.KSerializer
 import org.jboss.resteasy.reactive.RestResponse
 import train.core.OP_ID_HEADER
@@ -35,8 +38,12 @@ fun <T : SyncRecord> sync(
 ): RestResponse<T> {
     val current = load()
     if (current != null) {
-        if (current.opId == put.opId) return RestResponse.ok(current.record)
+        if (current.opId == put.opId) {
+            syncEvent(entity, current.record.id, 200, "retry")
+            return RestResponse.ok(current.record)
+        }
         if (current.record.rev != put.baseRev) {
+            syncEvent(entity, current.record.id, 409, "conflict")
             return RestResponse.ResponseBuilder.create(Response.Status.CONFLICT, current.record)
                 .header(OP_ID_HEADER, current.opId.toString())
                 .build()
@@ -52,5 +59,14 @@ fun <T : SyncRecord> sync(
         check(current == null) { "$entity ${put.data.id}: строка под замком не обновилась" }
         return sync(entity, serializer, put, { load() ?: error("$entity ${put.data.id}: нет строки после конфликта") }, log, read, write)
     }
-    return RestResponse.ok(read())
+    val saved = read()
+    syncEvent(entity, saved.id, 200, "saved")
+    return RestResponse.ok(saved)
+}
+
+private val syncLog = Logger.getLogger("train.sync")
+
+internal fun syncEvent(entity: String, id: Uuid, status: Int, result: String) {
+    Metrics.counter("train.sync", "entity", entity, "result", result).increment()
+    if (status >= 400) syncLog.infof("event=sync entity=%s id=%s status=%d result=%s", entity, id, status, result)
 }

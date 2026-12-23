@@ -123,14 +123,14 @@ private fun minusSide(a: Dumbbell?, b: Dumbbell?, n: Int) =
 fun AssemblyCard(app: AppState, run: GearRun, titles: List<String>, tints: List<Tint>) {
     val g = run.gear
     val steps = run.plan.steps.filter { it.need != null }
-    Surface(Modifier.fillMaxWidth(), C.Field, radius = 12.dp) {
+    Surface(Modifier.fillMaxWidth(), C.Panel, radius = 12.dp) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Txt("Сборка", T.strong, Modifier.weight(1f))
                 Txt("Гантельбилдер", ts(14.sp, C.Lime), Modifier.tap { app.openBuilder() })
             }
             Txt(changesText(run.plan, steps.size), T.meta)
-            Txt("НАЧАЛО", T.sec)
+            Txt("Начало", T.label)
             val start = run.start?.changes.orEmpty().mapNotNull { c -> c.to?.let { c.slot to it } }
             start.groupBy({ it.second }, { it.first }).entries.sortedByDescending { g.weight(it.key) }.forEach { (d, slots) ->
                 val blocks = slots.flatMap { run.blocksOf(it, -1) }.distinct()
@@ -251,7 +251,7 @@ private fun DiffLines(g: Gear, from: Dumbbell?, to: Dumbbell?, size: TextUnit) {
 fun ChangePlate(app: AppState, run: GearRun, m: GearMoment, title: String, tint: Tint, onHide: () -> Unit) {
     val step = m.step ?: return
     val g = run.gear
-    Surface(Modifier.fillMaxWidth().tap { app.openBuilder(run.preset(m)) }, tint.card, tint.tint, 14.dp) {
+    Surface(Modifier.fillMaxWidth().tap { app.openBuilder(run.preset(m)) }, tint.card, tint.tint, 10.dp) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Txt("Переставь перед «${m.need.at}»", ts(16.sp, tint.tint, FontWeight.Bold), Modifier.weight(1f))

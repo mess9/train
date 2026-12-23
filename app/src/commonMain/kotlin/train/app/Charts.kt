@@ -28,6 +28,10 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.lerp
@@ -44,6 +48,7 @@ import train.core.trendPoints
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import train.core.BODYWEIGHT
@@ -54,6 +59,7 @@ import train.core.Measurement
 import train.core.Stats
 import train.core.StatsPeriod
 import kotlin.math.PI
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -183,13 +189,15 @@ private val back = silhouette + listOf(
 )
 
 private val Idle = Color(0xFF363A41)
+private val Silhouette = Color(0xFF262A30)
+private val Seam = Color(0xFF14171A)
 
 /** Шкала нагрузки — как оценки подхода: мало — синий, средне — зелёный, дальше жёлтый, больше всего — красный. */
 private val scale = listOf(
-    0f to Color(0xFF4A7BE8),
-    0.4f to Color(0xFF5ACF7E),
-    0.72f to Color(0xFFF2C94C),
-    1f to Color(0xFFFF6B6B),
+    0f to Color(0xFF4F78B0),
+    0.4f to Color(0xFF68A47C),
+    0.72f to Color(0xFFCFAE62),
+    1f to Color(0xFFD37571),
 )
 
 /** Цвет участка: без нагрузки — серый, дальше по [scale] от доли самого нагруженного. */
@@ -278,10 +286,10 @@ private fun Figure(parts: List<Part>, load: (BodyRegion) -> Double, selected: Bo
             shapes.forEach { (part, _, path) ->
                 val region = part.region
                 if (region == null) {
-                    drawPath(path, C.Field)
+                    drawPath(path, Silhouette)
                 } else {
                     drawPath(path, loadColor(load(region)))
-                    drawPath(path, C.Bg, style = Stroke(0.9f))
+                    drawPath(path, Seam, style = Stroke(0.9f))
                 }
             }
             if (selected != null) shapes.filter { it.first.region == selected }.forEach { drawPath(it.third, C.Text, style = Stroke(1.4f)) }
@@ -292,41 +300,100 @@ private fun Figure(parts: List<Part>, load: (BodyRegion) -> Double, selected: Bo
 /** Порядок по кругу: соседи на розе — соседи на теле. */
 private val roseOrder = listOf(BodyGroup.SHOULDERS, BodyGroup.CHEST, BodyGroup.ARMS, BodyGroup.CORE, BodyGroup.LEGS, BodyGroup.GLUTES, BodyGroup.BACK)
 
-/** «Роза ветров»: подходы по частям тела, лучи нормированы по самой нагруженной. */
+private val roseRim = metal(
+    135f, 0f to Color(0xFFE8EBEE), 0.22f to Color(0xFF6B727B), 0.5f to Color(0xFF343A41), 0.8f to Color(0xFFAAB1BA), 1f to Color(0xFF4A5058),
+)
+
+/**
+ * «Роза ветров»: подходы по частям тела, лучи нормированы по самой нагруженной. Лепестки гранёные,
+ * цвет вершины — по [scale], как на схеме тела. Тап по части — её мышцы строкой под розой.
+ */
 @Composable
 fun Rose(stats: Stats, modifier: Modifier = Modifier) {
     val values = roseOrder.map { stats.load(it) }
     val max = values.maxOrNull()?.takeIf { it > 0 } ?: 1.0
     val tm = rememberTextMeasurer()
-    val label = ts(11.sp, C.Muted, FontWeight.Medium)
-    val value = ts(10.sp, C.Faint)
-    Canvas(modifier.fillMaxWidth().aspectRatio(1.15f)) {
-        val c = Offset(size.width / 2, size.height / 2)
-        val r = minOf(size.width, size.height) / 2 - 34.dp.toPx()
-        val n = roseOrder.size
-        fun at(i: Int, k: Float): Offset {
-            val a = -PI / 2 + 2 * PI * i / n
-            return Offset(c.x + (r * k * cos(a)).toFloat(), c.y + (r * k * sin(a)).toFloat())
+    var selected by remember { mutableStateOf<BodyGroup?>(null) }
+    val pick = { g: BodyGroup? -> selected = if (g == selected) null else g }
+    val n = roseOrder.size
+    Column(modifier) {
+        Canvas(
+            Modifier.fillMaxWidth().aspectRatio(344f / 296f).semantics {
+                contentDescription = "Подходы по частям тела: " + roseOrder.indices.joinToString { "${roseOrder[it].label().lowercase()} ${sets(values[it])}" }
+                customActions = roseOrder.map { g -> CustomAccessibilityAction("${g.label()}: мышцы") { pick(g); true } }
+            }.pointerInput(Unit) {
+                detectTapGestures { o ->
+                    val c = Offset(size.width / 2f, size.width * 150f / 344f)
+                    val turn = atan2(o.y - c.y, o.x - c.x) / (2 * PI) + 0.25
+                    pick(roseOrder[((turn * n).roundToInt() + n) % n])
+                }
+            },
+        ) {
+            val k = size.width / 344f
+            val c = Offset(172 * k, 150 * k)
+            val r = 104 * k
+            fun at(i: Int, part: Float): Offset {
+                val a = -PI / 2 + 2 * PI * i / n
+                return Offset(c.x + (r * part * cos(a)).toFloat(), c.y + (r * part * sin(a)).toFloat())
+            }
+            fun polygon(points: List<Offset>) = Path().apply {
+                points.forEachIndexed { i, p -> if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y) }
+                close()
+            }
+            fun ring(part: (Int) -> Float) = polygon(List(n) { at(it, part(it)) })
+            val edge = Stroke(1.5.dp.toPx(), join = StrokeJoin.Round)
+            drawPath(ring { 1f }, Color(0xFF22262B))
+            drawPath(ring { 2f / 3 }, Color(0xFF1D2025))
+            drawPath(ring { 1f / 3 }, Color(0xFF181B1F))
+            drawPath(ring { 1f }, roseRim, style = edge)
+            repeat(n) { drawLine(Color(0xFF343940), c, at(it, 1f), 1.dp.toPx()) }
+            val shares = values.map { (it / max).toFloat() }
+            val gold = Brush.radialGradient(listOf(Color(0xFF53642F), Color(0xFFB3CF67)), c, r, TileMode.Clamp)
+            repeat(n) { i ->
+                val a = at(i, shares[i])
+                val b = at((i + 1) % n, shares[(i + 1) % n])
+                val mid = (a + b) / 2f
+                polygon(listOf(c, a, mid)).let {
+                    drawPath(it, gold)
+                    drawPath(it, Color.White.copy(alpha = 0.03f + 0.04f * ((i + 1) % 3)))
+                }
+                polygon(listOf(c, mid, b)).let {
+                    drawPath(it, gold)
+                    drawPath(it, Color.Black.copy(alpha = 0.2f + 0.05f * (i % 3)))
+                }
+            }
+            drawPath(ring { shares[it] }, Color(0xFFD3E69A), style = edge)
+            repeat(n) { i ->
+                val p = at(i, shares[i])
+                val d = 5.dp.toPx()
+                val gem = polygon(listOf(p - Offset(0f, d), p + Offset(d, 0f), p + Offset(0f, d), p - Offset(d, 0f)))
+                drawPath(gem, loadColor(shares[i].toDouble()))
+                drawPath(gem, Seam, style = Stroke(1.5.dp.toPx()))
+                val on = roseOrder[i] == selected
+                val t1 = tm.measure(roseOrder[i].label(), ts(13.sp, if (on) C.Lime else C.Muted))
+                val t2 = tm.measure(sets(values[i]), ts(15.sp, if (on) C.Lime else C.Text, FontWeight.Bold))
+                val o = at(i, 132f / 104)
+                val h = t1.size.height + t2.size.height
+                // Боковая подпись не заходит на вершину: длинное «Ягодицы» отодвигается к краю
+                val tip = at(i, 1f).x
+                val free = 8.dp.toPx()
+                val half = maxOf(t1.size.width, t2.size.width) / 2f
+                val mid = when {
+                    tip < c.x - r / 2 -> minOf(o.x, tip - free - half)
+                    tip > c.x + r / 2 -> maxOf(o.x, tip + free + half)
+                    else -> o.x
+                }.coerceIn(half, maxOf(half, size.width - half))
+                fun x(w: Int) = mid - w / 2f
+                drawText(t1, topLeft = Offset(x(t1.size.width), o.y - h / 2))
+                drawText(t2, topLeft = Offset(x(t2.size.width), o.y - h / 2 + t1.size.height))
+            }
         }
-        fun ring(k: (Int) -> Float) = Path().apply {
-            (0 until n).forEach { i -> at(i, k(i)).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } }
-            close()
-        }
-        listOf(1f / 3, 2f / 3, 1f).forEach { k -> drawPath(ring { k }, C.Border, style = Stroke(1.dp.toPx())) }
-        (0 until n).forEach { i -> drawLine(C.Border, c, at(i, 1f), 1.dp.toPx()) }
-        val shape = ring { i -> (values[i] / max).toFloat().coerceAtLeast(0.02f) }
-        drawPath(shape, C.Lime.copy(alpha = 0.22f))
-        drawPath(shape, C.Lime, style = Stroke(2.dp.toPx()))
-        (0 until n).forEach { i ->
-            val p = at(i, (values[i] / max).toFloat())
-            if (values[i] > 0) drawCircle(C.Lime, 3.dp.toPx(), p)
-            val t1 = tm.measure(roseOrder[i].label(), label)
-            val t2 = tm.measure(sets(values[i]), value)
-            val o = at(i, 1f + 20.dp.toPx() / r)
-            val h = t1.size.height + t2.size.height
-            drawText(t1, topLeft = Offset(o.x - t1.size.width / 2, o.y - h / 2))
-            drawText(t2, topLeft = Offset(o.x - t2.size.width / 2, o.y - h / 2 + t1.size.height))
-        }
+        val g = selected
+        Txt(
+            if (g == null) "Цвет вершины — как на схеме тела"
+            else BodyRegion.entries.filter { it.group == g }.joinToString(" · ") { "${it.label()} ${sets(stats.load(it))}" },
+            T.meta, Modifier.fillMaxWidth(), align = TextAlign.Center,
+        )
     }
 }
 
@@ -346,21 +413,25 @@ fun HoursChart(period: StatsPeriod, buckets: List<Bucket>, minutes: List<Int>, m
     val axis = ts(10.sp, C.Faint)
     val value = ts(10.sp, C.Muted)
     // Подписи рисуются поверх, а не в колонке столбика: в месяце столбик уже «30» и «1ч10»
-    Canvas(modifier.fillMaxWidth().height(150.dp)) {
+    Canvas(modifier.fillMaxWidth().height(114.dp)) {
         val labelH = 16.dp.toPx()
         val top = 14.dp.toPx()
         val bottom = size.height - labelH
         val gap = (if (n > 20) 2.dp else 4.dp).toPx()
         val w = (size.width - gap * (n - 1)) / n
-        drawLine(C.Border, Offset(0f, bottom + 0.5f), Offset(size.width, bottom + 0.5f), 1.dp.toPx())
+        val last = minutes.indexOfLast { it > 0 }
+        drawLine(Color(0x1FFFFFFF), Offset(0f, bottom + 0.5f), Offset(size.width, bottom + 0.5f), 1.dp.toPx())
         // Значения: у редких столбиков — все, у частых — только максимум, чтобы не слиплись
         val valued = minutes.indices.filter { minutes[it] > 0 && (n <= 13 || minutes[it] == max) }
             .let { if (n <= 13) it else it.take(1) }
         minutes.forEachIndexed { i, m ->
-            if (m <= 0) return@forEachIndexed
             val x = i * (w + gap)
+            if (m <= 0) {
+                drawRect(C.Key, Offset(x, bottom - 3.dp.toPx()), Size(w, 3.dp.toPx()))
+                return@forEachIndexed
+            }
             val h = maxOf((bottom - top) * m / max, 2.dp.toPx())
-            drawRoundRect(C.Lime, Offset(x, bottom - h), Size(w, h), CornerRadius(minOf(3.dp.toPx(), w / 2)))
+            drawRoundRect(if (i == last) C.Lime else Color(0xFF8EA653), Offset(x, bottom - h), Size(w, h), CornerRadius(minOf(2.dp.toPx(), w / 2)))
             if (i in valued) {
                 val t = tm.measure(hm(m), value)
                 val cx = (x + w / 2 - t.size.width / 2).coerceIn(0f, size.width - t.size.width)
@@ -411,7 +482,11 @@ private class LineGeometry(points: List<ChartPoint>, size: IntSize, density: Flo
 }
 
 @Composable
-fun LineChart(points: List<ChartPoint>, unit: String, modifier: Modifier = Modifier, title: String = "График") {
+fun LineChart(
+    points: List<ChartPoint>, unit: String, modifier: Modifier = Modifier, title: String = "График",
+    /** Линия вместо отрезков между точками — сглаженные значения в порядке времени; точки тогда серые. */
+    smooth: List<Double>? = null,
+) {
     val ordered = remember(points) { points.filter { it.value.isFinite() }.sortedBy { it.at } }
     var selected by remember(ordered) { mutableStateOf<ChartPoint?>(null) }
     var chartSize by remember { mutableStateOf(IntSize.Zero) }
@@ -421,6 +496,7 @@ fun LineChart(points: List<ChartPoint>, unit: String, modifier: Modifier = Modif
     }
     val tm = rememberTextMeasurer()
     val axis = ts(10.sp, C.Faint)
+    val line = smooth?.takeIf { it.size == ordered.size }
     fun caption(point: ChartPoint) = "${point.at.date().dayMonth()} ${point.at.date().year} · ${point.label ?: "${num(point.value)} $unit"}"
     Column(modifier) {
         Canvas(Modifier.fillMaxWidth().height(150.dp).onSizeChanged { chartSize = it }
@@ -438,24 +514,25 @@ fun LineChart(points: List<ChartPoint>, unit: String, modifier: Modifier = Modif
             val g = geometry ?: return@Canvas
             listOf(g.high - 0.5, (g.high + g.low) / 2, g.low + 0.5)
                 .map { (it * 10).roundToInt() / 10.0 }.distinct().forEach { value ->
-                    drawLine(C.Border, Offset(g.left, g.y(value)), Offset(size.width, g.y(value)), 1.dp.toPx())
+                    drawLine(Color(0x14FFFFFF), Offset(g.left, g.y(value)), Offset(size.width, g.y(value)), 1.dp.toPx())
                     val text = tm.measure(num(value), axis)
                     drawText(text, topLeft = Offset(g.left - text.size.width - 6.dp.toPx(), g.y(value) - text.size.height / 2))
                 }
             if (ordered.size > 1) {
                 val path = Path().apply {
                     ordered.forEachIndexed { i, point ->
-                        val p = g.position(point)
+                        val p = g.position(point).let { if (line == null) it else Offset(it.x, g.y(line[i].coerceIn(g.low, g.high))) }
                         if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y)
                     }
                 }
-                drawPath(path, C.Lime, style = Stroke(2.dp.toPx()))
+                drawPath(path, C.Lime, style = Stroke((if (line == null) 2 else 3).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
+            val dot = if (line == null) C.Lime else Dot
             ordered.forEach { point ->
                 val pos = g.position(point)
                 if (point == selected) drawCircle(C.Lime.copy(alpha = 0.2f), 10.dp.toPx(), pos)
-                drawCircle(if (point.filled) C.Lime else C.Bg, 4.dp.toPx(), pos)
-                if (!point.filled) drawCircle(C.Lime, 4.dp.toPx(), pos, style = Stroke(1.5.dp.toPx()))
+                drawCircle(if (point.filled) dot else C.Card, 4.dp.toPx(), pos)
+                if (!point.filled) drawCircle(dot, 4.dp.toPx(), pos, style = Stroke(1.5.dp.toPx()))
             }
             val first = tm.measure(ordered.first().at.date().dm(), axis)
             drawText(first, topLeft = Offset(g.left, size.height - first.size.height))
@@ -470,9 +547,26 @@ fun LineChart(points: List<ChartPoint>, unit: String, modifier: Modifier = Modif
 
 /** Залитая точка — вес после тренировки, по которому считан её объём. */
 @Composable
-fun WeightChart(points: List<Measurement>, modifier: Modifier = Modifier) = LineChart(
-    points.map { ChartPoint(it.measuredAt, it.value, it.workoutId != null) }, "кг", modifier, "График: Вес",
+fun WeightChart(points: List<Measurement>, smooth: List<Double>, modifier: Modifier = Modifier) = LineChart(
+    points.map { ChartPoint(it.measuredAt, it.value, it.workoutId != null) }, "кг", modifier, "График: Вес", smooth,
 )
+
+private val Dot = Color(0xFF8D97A3)
+
+/** Ход замера в строке: серая ломаная, последняя точка — лайм. Точки — через равные шаги. */
+@Composable
+fun Sparkline(values: List<Double>, modifier: Modifier) = Canvas(modifier) {
+    val low = values.min()
+    val span = (values.max() - low).takeIf { it > 0 } ?: 1.0
+    val pad = 3.dp.toPx()
+    fun at(i: Int) = Offset(
+        pad + (size.width - 2 * pad) * i / (values.size - 1).coerceAtLeast(1),
+        size.height - pad - ((size.height - 2 * pad) * ((values[i] - low) / span)).toFloat(),
+    )
+    val path = Path().apply { values.indices.forEach { i -> at(i).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } } }
+    drawPath(path, Dot, style = Stroke(2.dp.toPx(), join = StrokeJoin.Round))
+    drawCircle(C.Lime, 3.dp.toPx(), at(values.lastIndex))
+}
 
 fun weightPoints(all: List<Measurement>, from: kotlinx.datetime.LocalDate): Pair<List<Measurement>, Boolean> =
     trendPoints(all, BODYWEIGHT, from, TimeZone.currentSystemDefault())

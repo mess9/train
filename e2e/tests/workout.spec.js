@@ -72,7 +72,7 @@ test('владелец: подключение ключом и план на с�
   await phone.open();
   await phone.fill(page.getByRole('textbox'), process.env.E2E_KEY, 0);
   await phone.press('Подключить');
-  await phone.see('СЕГОДНЯ');
+  await phone.see('Сегодня');
   await phone.tap(phone.button(/^E2E круг/));
   await phone.see('проверка сквозная');
   await phone.see('× 3 прохода · отдых 60 с');
@@ -176,7 +176,7 @@ test('владелец: завершение — итог, комментари�
 
   await phone.fill(page.getByRole('textbox').first(), 'Круг зашёл, гоблет тяжело', 0);
   // Вес после тренировки — замер, привязанный к ней; запятая — как на русской клавиатуре
-  await phone.fillBelow('ВЕС ПОСЛЕ ТРЕНИРОВКИ', '81,5', 0);
+  await phone.fillBelow('Вес после тренировки', '81,5', 0);
   await phone.press('Записать');
   await phone.see('Записан');
 
@@ -200,7 +200,7 @@ test('владелец: завершение — итог, комментари�
   await phone.gone('Фото к тренировке');
 
   await phone.press('Готово');
-  await phone.see('СЕГОДНЯ');
+  await phone.see('Сегодня');
 });
 
 test('агент: compare и workout get видят всё сделанное', async () => {

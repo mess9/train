@@ -18,13 +18,13 @@ test('оборудование видно в плане и офлайн, в тр
       { exerciseId: row, sets: [{ weight: 15, repsMax: 10 }] },
     ] }],
   };
-  const plan = gym('plan', 'put', jsonFile({ date: today(), title: 'E2E оборудование', body }));
-  gym('plan', 'put', jsonFile({ date: today(), title: 'E2E без оборудования', body: { blocks: body.blocks } }));
+  const plan = gym('plan', 'put', '--force', jsonFile({ date: today(), title: 'E2E оборудование', body }));
+  gym('plan', 'put', '--force', jsonFile({ date: today(), title: 'E2E без оборудования', body: { blocks: body.blocks } }));
   const phone = new Phone(page);
   await phone.open();
   await phone.fill(page.getByRole('textbox').first(), key(), 0);
   await phone.press('Подключить');
-  await phone.see('СЕГОДНЯ');
+  await phone.see('Сегодня');
   await phone.tap(phone.button(/^E2E без оборудования/));
   await expect(page.getByText('Оборудование ·', { exact: false })).toHaveCount(0);
   await phone.press('Назад');
@@ -57,7 +57,7 @@ test('оборудование видно в плане и офлайн, в тр
   await page.evaluate(() => navigator.serviceWorker.ready);
   await context.setOffline(true);
   await page.reload();
-  await phone.see('СЕГОДНЯ');
+  await phone.see('Сегодня');
   await phone.tap(phone.button(/^E2E оборудование/));
   await phone.see('Оборудование · 2 смены');
   for (const label of labels) await phone.see(label);
@@ -73,5 +73,5 @@ test('оборудование видно в плане и офлайн, в тр
   await phone.press('Завершить');
   await phone.see('Тренировка завершена');
   await phone.press('Готово');
-  await phone.see('СЕГОДНЯ');
+  await phone.see('Сегодня');
 });

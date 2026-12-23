@@ -42,6 +42,8 @@ private fun pulse(a: Int, pause: Int, b: Int): Unit = js("navigator.vibrate && n
 actual fun beep(): Unit = js("window.bridge.beep()")
 actual fun stopwatchTick(high: Boolean): Unit = js("window.bridge.stopwatchTick(high)")
 
+actual fun reducedMotion(): Boolean = js("matchMedia('(prefers-reduced-motion: reduce)').matches")
+
 /** Браузер управляет только своим звуком: чужой плеер ему не виден. */
 actual val mediaKeys: Boolean = false
 
@@ -106,11 +108,16 @@ actual fun pickDate(current: String, max: String): Unit = js("window.bridge.pick
 
 actual fun takeDate(): String = js("window.bridge.takeDate()")
 
+private fun writeLocal(key: String, value: String): String? =
+    js("(() => { try { localStorage.setItem(key, value); return null; } catch (e) { return e.name || 'StorageError'; } })()")
+
 /** `localStorage`: запись синхронная. */
 actual object DeviceStorage : Storage {
     override fun read(key: String): String? = localStorage.getItem(key)
 
-    override fun write(key: String, value: String) = localStorage.setItem(key, value)
+    override fun write(key: String, value: String) {
+        writeLocal(key, value)?.let { error(it) }
+    }
 
     override fun remove(key: String) = localStorage.removeItem(key)
 }

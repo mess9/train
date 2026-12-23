@@ -19,3 +19,7 @@ fun trendPoints(
     val inPeriod = points.filter { it.measuredAt.toLocalDateTime(zone).date >= from }
     return if (inPeriod.size >= 2) inPeriod to true else points.takeLast(12) to false
 }
+
+/** Экспоненциальное сглаживание по порядку замеров: новый сдвигает линию на треть расстояния. */
+fun smoothed(values: List<Double>, alpha: Double = 0.3): List<Double> =
+    if (values.isEmpty()) values else values.drop(1).runningFold(values.first()) { line, x -> line + alpha * (x - line) }

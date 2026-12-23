@@ -26,11 +26,11 @@ test('рекорд: кубок у лучшего подхода, офлайн-п
     baseRev: 0, opId: randomUUID(),
   } });
   expect(oldSet.ok(), await oldSet.text()).toBe(true);
-  const plan = gym('plan', 'put', jsonFile({ date: today(), title: 'E2E рекорды', body: { blocks: [{ items: [
+  const plan = gym('plan', 'put', '--force', jsonFile({ date: today(), title: 'E2E рекорды', body: { blocks: [{ items: [
     { exerciseId: ex, sets: [{ weight: 12, repsMax: 10 }, { weight: 12.01, repsMax: 10 }] },
     { exerciseId: fresh, recordType: 'REPS', sets: [{ repsMax: 5 }] },
   ] }] } }));
-  const nextPlan = gym('plan', 'put', jsonFile({ date: today(), title: 'E2E следующая офлайн', body: { blocks: [{ items: [
+  const nextPlan = gym('plan', 'put', '--force', jsonFile({ date: today(), title: 'E2E следующая офлайн', body: { blocks: [{ items: [
     { exerciseId: ex, sets: [{ weight: 11, repsMax: 10 }] },
   ] }] } }));
   const phone = new Phone(page);
@@ -41,11 +41,9 @@ test('рекорд: кубок у лучшего подхода, офлайн-п
   await phone.press('Начать тренировку');
   await phone.rate(name, 'Норм');
   await expect(page.getByLabel(/^Рекорд подхода 1:/)).toBeVisible();
-  await expect(page.getByText(/рекорд/).filter({ hasText: /12/ }).first()).toBeVisible();
   await info.attach('первый рекорд: семантика', { body: await phone.dump(), contentType: 'text/plain' });
   await page.screenshot({ path: info.outputPath('records-first.png') });
   await phone.tap(phone.button(new RegExp(`^${name}`)));
-  await expect(page.getByText(/рекорд/).filter({ hasText: /12/ })).toHaveCount(0);
   await expect(page.getByLabel(/^Рекорд подхода 1:/)).toBeVisible();
   await phone.rate(name, 'Норм');
   await expect(page.getByLabel(/^Рекорд подхода 1:/)).toHaveCount(0);
@@ -77,10 +75,9 @@ test('рекорд: кубок у лучшего подхода, офлайн-п
   await expect(page.getByLabel(/^Впервые:.* · рекорд$/)).toHaveCount(0);
   await phone.tap(phone.button('Завершить').first());
   await phone.see('Тренировка завершена');
-  await phone.see('РЕКОРДЫ');
-  await phone.see('Рекорд объёма — 210 кг');
-  await phone.see(`${name} — 12×10`);
-  await phone.see('Было 10×10');
+  await phone.see('Два рекорда');
+  await expect(page.getByLabel(/^Рекорд объёма — 210 кг\. Было 100 кг/)).toBeVisible();
+  await expect(page.getByLabel(new RegExp(`^${name} — 12×10\\. Было 10×10`))).toBeVisible();
   await page.screenshot({ path: info.outputPath('records-finish.png') });
   await expect.poll(() => gym('compare', workoutId, '--json').volumeRecord?.volumeKg).toBe(100);
   const comparison = gym('compare', workoutId, '--json');
@@ -98,7 +95,7 @@ test('рекорд: кубок у лучшего подхода, офлайн-п
   await expect(page.getByLabel(new RegExp(`^${name}:.* · рекорд$`))).toHaveCount(0);
   await phone.tap(phone.button('Завершить').first());
   await phone.see('Тренировка завершена');
-  await expect(page.getByText('РЕКОРДЫ', { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/^(Рекорд|\S+ рекорд(а|ов)?)$/)).toHaveCount(0);
   await phone.press('Готово');
   await context.setOffline(false);
   await expect.poll(() => Boolean(gym('workout', 'list').find(w => w.planId === nextPlan.id)?.finishedAt), { timeout: 60_000 }).toBe(true);
@@ -114,7 +111,7 @@ test('нет сохранённой истории и метод недосту�
   expect(ex).toBeTruthy();
   // Отдельный браузерный контекст без кэша; старый сервер ещё не поддерживает /records.
   await page.route('**/api/records**', route => route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"нет метода"}' }));
-  gym('plan', 'put', jsonFile({ date: today(), title: 'E2E без истории рекордов', body: { blocks: [{ items: [
+  gym('plan', 'put', '--force', jsonFile({ date: today(), title: 'E2E без истории рекордов', body: { blocks: [{ items: [
     { exerciseId: ex.id, sets: [{ weight: 30, repsMax: 10 }] },
   ] }] } }));
   const phone = new Phone(page);
@@ -128,7 +125,7 @@ test('нет сохранённой истории и метод недосту�
   await expect(page.getByLabel(new RegExp(`^${ex.nameRu}:.* · рекорд$`))).toHaveCount(0);
   await phone.tap(phone.button('Завершить').first());
   await phone.see('Тренировка завершена');
-  await expect(page.getByText('РЕКОРДЫ', { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/^(Рекорд|\S+ рекорд(а|ов)?)$/)).toHaveCount(0);
   await phone.press('Готово');
   expect(pageErrors).toEqual([]);
 });

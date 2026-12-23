@@ -8,7 +8,6 @@ import train.core.BlockRole
 import train.core.LayoutBlock
 import train.core.LayoutItem
 import train.core.RecordType
-import train.core.SetFact
 import train.core.SetValues
 import train.core.TargetSet
 import train.core.TimeInput
@@ -67,6 +66,9 @@ fun hms(d: Duration): String {
     val s = (t % 60).toInt()
     return if (h > 0) "$h:${m.pad()}:${s.pad()}" else "$m:${s.pad()}"
 }
+
+/** «38 мин», «1 ч 5 мин» */
+fun minutesText(m: Long): String = if (m < 60) "$m мин" else "${m / 60} ч ${m % 60} мин"
 
 fun plural(n: Int, one: String, few: String, many: String): String {
     val a = n % 10

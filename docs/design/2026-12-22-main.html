@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Макет тренировок</title>
+<meta name="claude:search" content="Интерактивный макет мобильного журнала тренировок: главная, тренировка, история. На экране тренировки подход отмечается одним тапом в любой карточке круга, текущая карточка чуть крупнее. Тёмный фон с мягким градиентом, приглушённые цвета оценок.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:dark;--ink:#f1f2f4;--mut:#a6abb3;--card:#1a1c20;--field:#24272c;--off:#3a3f46;--lime:#c3e071;--E:#7ea9d6;--N:#7dbd92;--H:#dd8583;--gold:#e0bb66}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#1b1d21;color:var(--ink);font:16px/1.4 Roboto,system-ui,sans-serif}
+main{padding:32px 16px 56px;max-width:1240px;margin:auto}
+h1{font-size:32px;line-height:1.1;margin:0 0 10px}
+main>p{color:var(--mut);max-width:66ch;margin:0 0 18px}
+.sw{display:flex;gap:8px;margin-bottom:28px}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:40px 28px}
+figure{margin:0 auto;width:100%;max-width:375px}
+figcaption{padding-top:14px;color:var(--mut);font-size:15px}figcaption b{color:var(--ink);display:block;font-size:17px}
+.p{height:812px;background:#0f1012;border-radius:30px;overflow:hidden;display:flex;flex-direction:column;position:relative}
+.gr .p{background:radial-gradient(120% 46% at 15% 0,var(--g1),transparent),radial-gradient(110% 40% at 100% 100%,var(--g2),transparent),#0f1012}
+.in{padding:24px 16px 0;flex:1;overflow:hidden}
+.m{color:var(--mut);font-size:13px}.big{font-size:28px;font-weight:700;line-height:1.2}
+.lab{color:var(--mut);font-size:13px;font-weight:600;margin:22px 0 8px}
+.r{display:flex;align-items:center;gap:8px}.r>.f{flex:1}
+.pr{display:flex;align-items:flex-end;gap:2px}.pr i{flex:1;background:var(--off);border-radius:2px}.pr .E{background:var(--E)}.pr .N{background:var(--N)}.pr .H{background:var(--H)}.pr .c{background:none;box-shadow:inset 0 0 0 1.5px var(--lime)}.pr .W{background:#4b6852}.pr .K{background:#465b78}.pr .Z{background:#76593f}.pr .s{flex:0 0 4px;background:none}
+button{font:600 15px Roboto,sans-serif;color:var(--ink);background:var(--field);border:0;border-radius:12px;min-height:44px;padding:0 12px;cursor:pointer}
+button[aria-pressed=true]{background:var(--lime);color:#111}
+button:focus-visible{outline:3px solid #fff;outline-offset:1px}
+.c1{background:#1b1e23e6;border-radius:18px;padding:14px;margin-bottom:8px}
+.wk{display:grid;grid-template-columns:repeat(7,1fr);margin-top:18px;text-align:center;font-size:13px;color:var(--mut)}.wk b{display:block;font-size:17px;color:var(--ink);padding:3px 0}.wk .t b{color:var(--lime)}.wk u{display:block;height:4px;margin:auto;width:18px;border-radius:2px}
+nav{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;padding:20px 0 24px;color:var(--mut);font-size:13px;background:#131417}nav b{color:var(--lime);font-weight:500}
+.hd{padding:12px 12px 10px;background:#131417b0}
+.bt{font-weight:600;font-size:17px;margin:10px 0 6px}.bt span{font-weight:400;margin-left:8px}
+.ex{background:#161b23e0;border-radius:10px;padding:6px;margin-bottom:7px}
+.ex .th{width:40px;height:40px;border-radius:7px;background:#e9e9e6;flex:none;display:grid;place-items:center}
+.ex .nm{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ex .m{font-size:12px}.ex .pr{width:32px;height:22px;margin-right:4px}.ex .k{width:22px;text-align:center;color:var(--mut)}
+.st{display:grid;grid-template-columns:46px 52px 52px 1fr 1fr 1fr;gap:4px;align-items:center;margin-top:6px;text-align:center;font-size:12px;color:var(--mut)}
+.st b{display:block;font-size:16px;color:var(--ink);line-height:1.1}.st .v,.st .was{height:40px;padding-top:4px;font-size:11px}.st .v{background:#0f1216;border-radius:7px;box-shadow:inset 0 1px 3px #000a,inset 0 0 0 1px #ffffff0d}.st .was b{font-size:14px;font-weight:500;color:var(--mut);line-height:1.26}
+.st button{min-height:40px;padding:0;border-radius:8px;font-size:0}
+.st svg{width:20px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
+#w button{--b:#2c3036}#w button:not(.add){border:1px solid color-mix(in srgb,var(--b),#fff 16%);border-bottom-color:color-mix(in srgb,var(--b),#000 35%);background:linear-gradient(color-mix(in srgb,var(--b),#fff 8%),color-mix(in srgb,var(--b),#000 14%));box-shadow:inset 0 1px #ffffff14,0 2px 0 #0a0b0d,0 3px 6px #0006;border-radius:8px;transition:transform .08s,box-shadow .08s}
+#w button:not(.add):active{transform:translateY(2px);box-shadow:inset 0 2px 4px #0007}
+#w .bE{color:#93bbe4;--b:#263a50}#w .bN{color:#93cfa6;--b:#264233}#w .bH{color:#e99a98;--b:#4a2c2e}#w .go{color:#111;--b:var(--lime)}
+@media(prefers-reduced-motion:reduce){#w button,.rest .fill{transition:none!important}}
+.now{background:#222a36;padding:9px 6px 8px;border-radius:12px;box-shadow:inset 0 1px #ffffff12,0 6px 20px #0007}
+.now .nm{font-size:17px}.now .st b{font-size:20px}.now .st .was b{font-size:16px;line-height:1.375}.now .st .v,.now .st .was,.now .st button{height:48px}.now .st .v,.now .st .was{padding-top:6px}.now .st svg{width:23px}
+.dn{padding:6px 4px 3px;font-size:14px}
+.rest{position:relative;overflow:hidden;background:linear-gradient(#14171a,#1c2023);padding:14px 14px 20px;box-shadow:inset 0 2px 6px #000a}.rest>.r{position:relative}.rest .t{font-size:38px;line-height:1.1;font-weight:700;font-variant-numeric:tabular-nums}.rest .m{color:#d6dccb}
+.rest .fill{position:absolute;inset:0;background:linear-gradient(#647b38,#4b5e2a 45%,#3b4b21);box-shadow:inset 0 1px #ffffff2e,inset -2px 0 #a3bd66,inset 0 -8px 14px #0003,4px 0 14px #0009;transition:transform 1s linear}
+</style></head><body><main class="gr">
+<h1>Нынешний дизайн, чуть выразительнее</h1>
+<p>Экран тренировки прежний: четыре карточки и один тап по оценке в любой из них. Меняются форма, фон и сила цвета. Данные тестовые, картинки упражнений заменены заглушкой, поля веса в макете не редактируются.</p>
+<div class="sw"><button data-bg="1" aria-pressed="true">Фон с градиентом</button><button data-bg="0" aria-pressed="false">Ровный фон</button></div>
+<div class="g">
+<figure><div class="p" style="--g1:#26331f;--g2:#1a2433"><div class="in"><div class="m">Вторник, 22 декабря</div><div class="big">Тренировки</div><div class="wk" id="wk"></div>
+<div class="lab">Сегодня</div><div class="c1" style="background:#262b2ae6;padding:18px 16px"><div style="font-size:23px;font-weight:700">Верх и ноги: круг × 3</div><div style="font-size:14px;margin:6px 0 2px">Разминка · Круг × 3 · Заминка</div><div class="m">6 упражнений · 14 подходов · план от агента</div><div class="pr" id="plan" style="height:40px;margin-top:16px"></div></div>
+<div class="lab">Ближайшие</div><div id="nx"></div></div><nav><b>Главная</b><span>История</span><span>Замеры</span></nav></div>
+<figcaption><b>Главная: неделя и сегодняшний план</b>Шрифты прежние, название сегодняшней тренировки чуть крупнее. Один столбик — один подход, цвет — блок: разминка, круг, заминка.</figcaption></figure>
+<figure><div class="p" id="w" style="--g1:#1f3044;--g2:#2a2433"></div>
+<figcaption><b>Тренировка: текущее упражнение крупнее в меру</b>Кнопки выпуклые и проседают под пальцем, поля веса утоплены. Который подход по счёту, показывают столбики справа от названия.</figcaption></figure>
+<figure><div class="p" style="--g1:#2b2838;--g2:#1c2c2c"><div class="in"><div class="m">Что было</div><div class="big">История</div><div class="lab">Декабрь 2026</div><div id="hi"></div></div><nav><span>Главная</span><b>История</b><span>Замеры</span></nav></div>
+<figcaption><b>История: карточка прежняя, рисунок сбоку</b>Высота столбика — доля от личного максимума на тот день, цвет — оценка. Работает и для отжиманий, и для планки. 1 декабря упражнения сделаны впервые: мерой служит лучший подход этого же дня, поэтому пусто не бывает.</figcaption></figure>
+</div></main><script>{
+const $=q=>document.querySelector(q),bar=(h,c='')=>`<i class="${c}" style="height:${h}%"></i>`,gap='<i class="s"></i>',three=[0,1,2];
+const prn=g=>g.split('|').map(x=>x.split(' ').map(b=>bar(parseInt(b),b.replace(/\d/g,''))).join('')).join(gap);
+$('#wk').innerHTML=['пн','вт','ср','чт','пт','сб','вс'].map((d,i)=>`<span class="${i==1?'t':''}">${d}<b>${21+i}</b><u style="background:${i==1?'var(--lime)':i==3||i==6?'var(--off)':'none'}"></u></span>`).join('');
+$('#plan').innerHTML=prn('45W|95K 95K 96K 90K|95K 95K 96K 90K|95K 95K 96K 90K|60Z');
+$('#nx').innerHTML=[['Лёгкая: техника и кор','Чт, 24 дек','40W|60K 55K 60K 50K|60K 55K 60K 50K|40Z'],['Силовая: жим и тяга','Вс, 27 дек','40W|98K 98K 98K|96K 96K 96K|92K 92K|50Z']].map(([n,d,g])=>`<div class="c1 r"><div class="f"><b style="font-weight:600">${n}</b><div class="m">${d} · 14 подходов</div></div><div class="pr" style="width:84px;height:26px">${prn(g)}</div></div>`).join('');
+$('#hi').innerHTML=[['Сб, 19 дек','Верх и ноги: круг × 3','36 мин · 4 упр · 1 518 кг','96N 97N 100H|95N 95N 95N|98N 100H 97H|88E 92N 92N'],['Ср, 16 дек','Лёгкая: техника и кор','28 мин · 5 упр · 640 кг','58E 58E|62E 62N|50E 50E|65N 65N|55E 55E'],['Вс, 13 дек','Силовая: жим и тяга','41 мин · 3 упр · 1 419 кг','100N 100H 94H 88N|84E 88N 88N|97H 92N'],['Чт, 10 дек','Верх и ноги: круг × 3','35 мин · 4 упр · 1 245 кг','92N 92N 92N|94N 94N 90H|96N 96N 96N|90N 86N 74H'],['Пн, 7 дек','Лёгкая: техника и кор','27 мин · 4 упр · 590 кг','55E 55E|60E 60N|52E 52N|58E 58E'],['Вт, 1 дек','Верх и ноги: круг × 3','38 мин · 4 упр · 1 221 кг','100E 100N 100N|94E 100N 100N|100N 100N 92H|100E 90N 84N']].map(([d,n,m,g])=>`<div class="c1 r" style="padding:11px 14px"><div class="f"><div class="m">${d}</div><div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${n}</div><div class="m">${m}</div></div><div class="pr" style="width:92px;height:34px">${prn(g)}</div></div>`).join('');
+const ex=[['Жим гантелей лёжа','15,5',12,'15×12',95],['Тяга гантели в наклоне','15,5',12,'15×12',95],['Гоблет-присед','16,5',12,'16×12',96],['Отжимания узкие','+',15,'12',90]];
+const ic={E:['Легко','M12 19V5M6 11l6-6 6 6'],N:['Норм','M5 13l4 4L19 7'],H:['Тяжело','M6 6l12 12M18 6L6 18']};
+let done,rest,on;const reset=()=>{done=[['N'],[],[],[]];rest=45;on=true};reset();
+const clock=s=>`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+const fx=()=>`${(Math.min(1,rest/45)-1)*100}%`;
+const draw=()=>{const p=Math.min(...done.map(d=>d.length)),cur=p>2?-1:done.findIndex(d=>d.length==p);
+$('#w').innerHTML=`<div class="hd r"><div class="f"><div class="m">Верх и ноги: круг × 3</div><b style="font-size:22px;line-height:1.1">12:40</b></div><button data-z>Сначала</button><button class="go">Завершить</button></div>
+<div style="padding:2px 12px;flex:1;overflow:hidden"><div class="bt" style="color:#9cc7a6">Разминка<span class="m">готово</span></div><div class="ex r" style="background:#16171acc;color:var(--mut)"><div class="th" style="opacity:.5"></div><div class="f"><div class="nm">Скакалка</div><div class="m">2:00</div></div><div class="pr" style="width:9px">${bar(100,'N')}</div><span class="k">⋮</span></div>
+<div class="bt" style="color:#9ab5da">Круг<span class="m">× 3 · ${p>2?'готово':`проход ${p+1} из 3`}</span></div>
+${ex.map((e,i)=>{const n=done[i].length,w=e[1]!='+',wait=n>p||n>2;return `<div class="ex ${i==cur?'now':''}"><div class="r"><div class="th"></div><div class="f"><div class="nm">${e[0]}</div><div class="m">${w?e[1]+' кг × 10–12':'10–15 повт'} · отдых 45 с</div></div><div class="pr">${three.map(k=>bar(e[4],done[i][k]||(k==n&&!wait?'c':''))).join('')}</div><span class="k">⋮</span></div>
+${wait?`<div class="dn r"><span class="f"><b>${w?e[1]+' кг × ':''}${e[2]}</b></span>${i==0&&n==1?'<b style="color:var(--gold)">рекорд</b>':''}<span style="color:var(--${done[i][n-1]})">${ic[done[i][n-1]][0]}</span></div>`:`<div class="st"><span class="was"><b>${e[3]}</b>было</span><span class="v"><b>${e[1]}</b>${w?'кг':'+кг'}</span><span class="v"><b>${e[2]}</b>повт</span>${Object.entries(ic).map(([k,[l,d]])=>`<button class="b${k}" data-r="${k}" data-i="${i}" aria-label="${l}: ${e[0]}"><svg viewBox="0 0 24 24"><path d="${d}"/></svg></button>`).join('')}</div>`}</div>`}).join('')}
+<button class="add" style="width:100%;background:none;color:var(--mut);font-weight:400">+ упражнение в «Круг»</button></div>
+${on?`<div class="rest"><div class="fill" style="transform:translateX(${fx()})"></div><div class="r"><div class="f"><div class="m">Отдых</div><div class="t">${clock(rest)}</div></div><button data-a="-15">−15</button><button data-a="15">+15</button><button data-a="x">Скрыть</button></div></div>`:''}`};
+$('#w').onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+if(d.r){done[d.i].push(d.r);rest=45;on=true}else if(d.a=='x')on=false;else if(d.a)rest=Math.max(0,rest+ +d.a);else if('z' in d)reset();else return;draw()};
+$('.sw').onclick=e=>{const b=e.target.closest('button');if(!b)return;$('main').classList.toggle('gr',b.dataset.bg=='1');document.querySelectorAll('.sw button').forEach(x=>x.setAttribute('aria-pressed',x==b))};
+draw();setInterval(()=>{if(on&&rest>0){rest--;$('.rest .t').textContent=clock(rest);$('.rest .fill').style.transform=`translateX(${fx()})`}},1000);
+}</script></body></html>

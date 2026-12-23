@@ -33,7 +33,6 @@ import train.core.DoneSet
 import train.core.Exercise
 import train.core.ExerciseHistory
 import train.core.HistorySession
-import train.core.RecordType
 import train.core.ScoreUnit
 import train.core.SetValues
 import train.core.Trend
@@ -70,7 +69,7 @@ fun ExerciseScreen(app: AppState, exerciseId: Uuid) {
         val mediaKey = ex?.mediaKey
         if (mediaKey != null) Gif(app, mediaKey, Modifier.fillMaxWidth().aspectRatio(1f))
         else Column(
-            Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(16.dp)).background(C.Card),
+            Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(16.dp)).background(C.Panel),
             verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

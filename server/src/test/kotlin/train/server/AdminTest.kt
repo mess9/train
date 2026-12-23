@@ -45,7 +45,9 @@ class AdminTest {
 
         // Повтор той же почты не заводит второго и не выдаёт новый ключ
         admin.post<_, ApiError>("/api/admin/users", UserCreate(email.uppercase()), status = 409)
-        admin.post<_, ApiError>("/api/admin/users", UserCreate("без собаки"), status = 400)
+        for (invalid in listOf("без собаки", "a@b", "a@b..local", "a@-b.local", "a..b@test.local")) {
+            admin.post<_, ApiError>("/api/admin/users", UserCreate(invalid), status = 400)
+        }
     }
 
     @Test

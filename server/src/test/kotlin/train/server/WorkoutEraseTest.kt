@@ -12,6 +12,7 @@ import train.core.Plan
 import train.core.SetFact
 import train.core.SyncPut
 import train.core.Workout
+import train.core.WorkoutBars
 import train.core.WorkoutVolume
 import train.core.newId
 import kotlin.time.Duration.Companion.minutes
@@ -70,5 +71,13 @@ class WorkoutEraseTest {
         // Снарядов у жима один: 40 × 10 + 50 × 5
         assertEquals(650.0, v.getValue(w.id).volumeKg)
         assertEquals(0.0, v.getValue(empty.id).volumeKg)
+
+        // Столбики того же периода: лучший подход дня — 1, несделанный не рисуется
+        val bars = api.get<List<WorkoutBars>>("/api/stats/bars").associateBy { it.workoutId }
+        val shares = bars.getValue(w.id).exercises.single().map { it.share!! }
+        assertEquals(2, shares.size)
+        assertEquals(1.0, shares.max())
+        assertEquals(emptyList<List<Any>>(), bars.getValue(empty.id).exercises)
+        assertEquals(emptyList<WorkoutBars>(), users.newApi().get<List<WorkoutBars>>("/api/stats/bars"))
     }
 }

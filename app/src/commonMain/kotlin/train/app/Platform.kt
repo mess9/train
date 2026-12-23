@@ -23,6 +23,9 @@ internal expect fun vibrate(h: Haptic)
 expect fun beep()
 expect fun stopwatchTick(high: Boolean)
 
+/** Система просит меньше движения: украшающие анимации не играют. */
+expect fun reducedMotion(): Boolean
+
 /** Клавиша плеера, который играет в фоне (Spotify, YouTube Music…). */
 enum class MediaKey { Prev, PlayPause, Next }
 

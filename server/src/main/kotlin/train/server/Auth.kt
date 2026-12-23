@@ -131,7 +131,8 @@ class Users(
     }
 }
 
-private val EMAIL = Regex("""[^@\s]+@[^@\s]+""")
+private const val DOMAIN_LABEL = """[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?"""
+private val EMAIL = Regex("""[^@.\s]+(?:\.[^@.\s]+)*@$DOMAIN_LABEL(?:\.$DOMAIN_LABEL)+""")
 
 /** Ключ из `X-Api-Key` (ADR 0008). Открыты только `/api/info` и оболочка приложения. */
 class AuthFilter(private val users: Users, private val current: CurrentUser) {

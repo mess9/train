@@ -1,5 +1,6 @@
 package train.app
 
+import android.animation.ValueAnimator
 import android.app.DatePickerDialog
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -36,6 +37,8 @@ actual fun wake(on: Boolean) {
     if (on) w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     else w.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 }
+
+actual fun reducedMotion(): Boolean = !ValueAnimator.areAnimatorsEnabled()
 
 private val vibrator: Vibrator by lazy {
     val c = AndroidHost.context

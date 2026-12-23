@@ -1,7 +1,5 @@
 package train.app
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,6 +7,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -79,7 +78,7 @@ fun History(app: AppState) {
         Gap(8.dp)
         if (list.isEmpty()) Txt(if (app.cache.savedAt == null) "История ещё не загружена" else "Пока пусто", T.meta)
         list.groupBy { (it.date ?: it.startedAt.date()).let { d -> d.year to d.month.ordinal } }.forEach { (ym, ws) ->
-            Section("${monthsNom[ym.second]} ${ym.first}")
+            GroupLabel("${monthsNom[ym.second]} ${ym.first}")
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ws.forEach { w -> HistoryCard(app, w) }
             }
@@ -95,26 +94,38 @@ private fun HistoryCard(app: AppState, w: Workout) {
     val weight = app.weightOf(w)
     val photos = app.progress.photos.count { it.workoutId == w.id }
     val volume = app.volumes[w.id]
-    Surface(Modifier.fillMaxWidth().tap { app.go(Screen.HistoryDetail(w.id)) }, radius = 14.dp) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Txt((w.date ?: w.startedAt.date()).short() + " · " + w.startedAt.clock(), T.kicker)
+    val bars = app.bars[w.id]
+    Surface(Modifier.fillMaxWidth().tap { app.go(Screen.HistoryDetail(w.id)) }) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Txt((w.date ?: w.startedAt.date()).short() + " · " + w.startedAt.clock(), T.kicker)
+                    if (bars?.volumeRecord == true) RecordPlate()
+                }
                 Txt(app.workoutTitle(w), T.strong, maxLines = 1)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    w.minutes()?.let { IconText(Icon.Clock, "$it мин") }
-                    IconText(Icon.Dumbbell, "${items.size} упр")
-                    // Звёздочка — часть подходов без веса или повторов: объём больше показанного
-                    volume?.takeIf { it.volumeKg > 0 }?.let {
-                        IconText(Icon.Layers, "объём ${thousands(it.volumeKg.roundToLong())}${if (it.unknownSets > 0) "*" else ""} кг")
+                Txt(
+                    listOfNotNull(
+                        w.minutes()?.let { "$it мин" },
+                        "${items.size} упр",
+                        // Звёздочка — часть подходов без веса или повторов: объём больше показанного
+                        volume?.takeIf { it.volumeKg > 0 }?.let { "${thousands(it.volumeKg.roundToLong())}${if (it.unknownSets > 0) "*" else ""} кг" },
+                    ).joinToString(" · "),
+                    T.meta, maxLines = 1,
+                )
+                if (hearts > 0 || dislikes > 0 || weight != null || photos > 0 || !w.comment.isNullOrBlank()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (hearts > 0) IconText(Icon.Heart, "$hearts", iconColor = C.Heart, fill = true)
+                        if (dislikes > 0) IconText(Icon.Dislike, "$dislikes", iconColor = C.Dislike, fill = true)
+                        weight?.let { IconText(Icon.Scale, num(it.value) + " кг") }
+                        if (photos > 0) IconText(Icon.Camera, "$photos")
+                        if (!w.comment.isNullOrBlank()) IconText(Icon.Note, "отзыв")
                     }
-                    if (hearts > 0) IconText(Icon.Heart, "$hearts", iconColor = C.Heart, fill = true)
-                    if (dislikes > 0) IconText(Icon.Dislike, "$dislikes", iconColor = C.Dislike, fill = true)
-                    weight?.let { IconText(Icon.Scale, num(it.value) + " кг") }
-                    if (photos > 0) IconText(Icon.Camera, "$photos")
-                    if (!w.comment.isNullOrBlank()) IconText(Icon.Note, "отзыв")
                 }
             }
-            Ico(Icon.Next, 18.dp, C.Faint)
+            if (bars != null) SetBars(
+                bars.exercises.map { sets -> sets.map { SetBar(it.share.barShare(), it.rating.barColor()) } },
+                Modifier.width(92.dp).height(34.dp), end = true,
+            )
         }
     }
 }
@@ -128,11 +139,13 @@ fun HistoryDetail(app: AppState, id: Uuid) {
     }
     val c = app.comparisons[id]
     var confirm by remember { mutableStateOf(false) }
+    var editing by remember(id) { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
-        HistoryPage(app, id, w, c) {
+        HistoryPage(app, id, w, c, onEdit = { editing = true }) {
             app.eraseError = null
             confirm = true
         }
+        if (editing && w != null) HistoryEditor(app, id) { editing = false }
         if (confirm && w != null) {
             Sheet({ confirm = false }, dismissEnabled = !app.erasing) {
                 EraseSheet(app, w, onCancel = { confirm = false }) {
@@ -164,9 +177,7 @@ private fun EraseSheet(app: AppState, w: Workout, onCancel: () -> Unit, onDone: 
 @Composable
 private fun DangerBtn(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
-        modifier.alpha(if (enabled) 1f else 0.5f).clip(RoundedCornerShape(14.dp)).background(Rating.HARD.dim())
-            .border(1.dp, C.Danger.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
-            .then(if (enabled) Modifier.tap(onClick) else Modifier).padding(horizontal = 18.dp, vertical = 14.dp),
+        modifier.alpha(if (enabled) 1f else 0.5f).tactile(Rating.HARD.dim(), enabled = enabled, onClick = onClick).padding(horizontal = 18.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
@@ -189,7 +200,7 @@ private fun EraseLink(onClick: () -> Unit) {
 }
 
 @Composable
-private fun HistoryPage(app: AppState, id: Uuid, w: Workout?, c: Comparison?, onErase: () -> Unit) {
+private fun HistoryPage(app: AppState, id: Uuid, w: Workout?, c: Comparison?, onEdit: () -> Unit, onErase: () -> Unit) {
     Page {
         BackLink(if (app.stack.dropLast(1).lastOrNull() is Screen.Exercise) "К упражнению" else "История", app::back)
         if (w == null) {
@@ -215,7 +226,7 @@ private fun HistoryPage(app: AppState, id: Uuid, w: Workout?, c: Comparison?, on
         val ms = (c?.measurements ?: app.cache.measurements.filter { it.workoutId == id && !it.deleted }).sortedBy { it.type != BODYWEIGHT }
         if (ms.isNotEmpty()) {
             Gap(12.dp)
-            Surface(Modifier.fillMaxWidth(), C.Field, radius = 12.dp) {
+            Surface(Modifier.fillMaxWidth(), C.Panel, radius = 12.dp) {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Ico(Icon.Scale, 20.dp, C.Lime)
                     Column(Modifier.weight(1f)) {
@@ -227,12 +238,16 @@ private fun HistoryPage(app: AppState, id: Uuid, w: Workout?, c: Comparison?, on
         }
         w.comment?.takeIf { it.isNotBlank() }?.let {
             Gap(10.dp)
-            Surface(Modifier.fillMaxWidth(), C.Field, radius = 12.dp) {
+            Surface(Modifier.fillMaxWidth(), C.Panel, radius = 12.dp) {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Ico(Icon.Note, 18.dp, C.Muted)
                     Txt(it, ts(14.sp, C.Soft), Modifier.weight(1f))
                 }
             }
+        }
+        if (!w.active && !app.unsent(id) && app.session?.workout?.id != id) {
+            Gap(10.dp)
+            Btn("Изменить", onEdit, kind = Kind.Ghost, enabled = app.comparisonLoading[id] != true)
         }
         val photos = app.progress.photos.filter { it.workoutId == id }
         if (photos.isNotEmpty()) {
@@ -309,7 +324,7 @@ private fun ExerciseCard(app: AppState, item: ItemComparison, tint: Tint) {
                 if (f != null) {
                     DoneSetLine(
                         sc.setNo, if (sc.status == SetStatus.ADDED) "доп" else null, f.recordType,
-                        SetValues(f.weight, f.reps, f.extraWeight, f.seconds), f.rating, Modifier.padding(horizontal = 8.dp), done = false,
+                        SetValues(f.weight, f.reps, f.extraWeight, f.seconds), f.rating, Modifier.padding(horizontal = 8.dp),
                         implements = ex?.implements ?: 1,
                     )
                 } else {

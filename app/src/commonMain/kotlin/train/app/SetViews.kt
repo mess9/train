@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -13,8 +12,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -25,14 +22,13 @@ import train.core.RecordType
 import train.core.SetValues
 import train.core.TimeInput
 
-// Строка подхода колонками «кг / повт» и точка оценки справа — общая для тренировки и истории
+// Строка подхода колонками «кг / повт» и точка оценки справа — в истории; номер и подпись — и на тренировке
 
-/** Ширина колонки значения: поле ввода и ячейка выполненного подхода совпадают. */
+/** Ширина колонок: значение в истории, поле ввода и «было» на тренировке, номер подхода. */
 val CellW = 50.dp
-
-/** Ширина колонки номера подхода и колонки «было». */
+val FieldW = 52.dp
+val WasW = 46.dp
 val NoW = 24.dp
-val PrevW = 32.dp
 
 /** Колонки подхода по типу записи: (значение, единица). Пустое значение — «—». */
 fun cells(type: RecordType, v: SetValues, implements: Int = 1): List<Pair<String, String>> {
@@ -45,27 +41,16 @@ fun cells(type: RecordType, v: SetValues, implements: Int = 1): List<Pair<String
     }
 }
 
-/** Ячейка значения с единицей мелко под ним. `done` — выполнено: серым и зачёркнуто. */
+/** Ячейка значения с единицей мелко под ним. */
 @Composable
-fun Cell(value: String, unit: String, done: Boolean, color: Color = C.Text) {
+private fun Cell(value: String, unit: String) {
     Column(Modifier.width(CellW), horizontalAlignment = Alignment.CenterHorizontally) {
-        // Зачёркивание рисуем сами: TextDecoration.LineThrough на canvas не виден
-        Txt(
-            value,
-            ts(15.sp, if (done) C.Done else color, FontWeight.SemiBold),
-            if (done) Modifier.drawWithContent {
-                drawContent()
-                val y = size.height * 0.55f
-                drawLine(C.Done, Offset(0f, y), Offset(size.width, y), 1.5.dp.toPx())
-            } else Modifier,
-            align = TextAlign.Center,
-            maxLines = 1,
-        )
+        Txt(value, ts(15.sp, weight = FontWeight.SemiBold), align = TextAlign.Center, maxLines = 1)
         Txt(unit, ts(9.sp, C.Faint, FontWeight.Medium).copy(lineHeight = 10.sp), align = TextAlign.Center)
     }
 }
 
-/** Номер подхода и подпись под ним мелко: время отметки, «из N», «доп». */
+/** Номер подхода и подпись под ним мелко: время отметки, «доп». */
 @Composable
 fun SetNo(no: Int, sub: String?, color: Color = C.Text) {
     Column(Modifier.width(NoW), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -75,9 +60,14 @@ fun SetNo(no: Int, sub: String?, color: Color = C.Text) {
 }
 
 /**
- * Выполненный подход одной строкой: № · было · значения колонками · оценка точкой справа.
- * `done` — серым и зачёркнуто, как в тренировке; в истории — обычным цветом.
+ * Подход для озвучки целиком. Задаётся и после потери рекорда: браузерный мост иначе удерживает
+ * старый aria-label от удалённой плашки.
  */
+internal fun setDescription(no: Int, type: RecordType, values: SetValues, rating: Rating?, implements: Int, record: Boolean) =
+    (if (record) "Рекорд подхода $no" else "Подход $no") + ": " + short(type, values, implements) +
+        (rating?.let { ", ${it.label().lowercase()}" } ?: "")
+
+/** Подход в разборе одной строкой: № · значения колонками · оценка словом и точкой. */
 @Composable
 fun DoneSetLine(
     no: Int,
@@ -86,36 +76,19 @@ fun DoneSetLine(
     values: SetValues,
     rating: Rating?,
     modifier: Modifier = Modifier,
-    prev: String? = null,
-    done: Boolean = true,
-    record: Boolean = false,
-    recordFresh: Boolean = false,
     implements: Int = 1,
-    trailing: @Composable RowScope.() -> Unit = {},
 ) {
-    // Подпись задаётся и после потери рекорда: браузерный мост иначе удерживает старый aria-label
-    // от удалённого дочернего кубка. Значения остаются доступны для озвучки всей строки.
-    val description = (if (record) "Рекорд подхода $no" else "Подход $no") + ": " + short(type, values, implements) +
-        (rating?.let { ", ${it.label().lowercase()}" } ?: "")
     Row(
-        modifier.semantics { contentDescription = description }.fillMaxWidth().padding(horizontal = 4.dp, vertical = 3.dp),
+        modifier.semantics { contentDescription = setDescription(no, type, values, rating, implements, record = false) }
+            .fillMaxWidth().padding(horizontal = 4.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        SetNo(no, sub, if (done) C.Done else C.Text)
-        if (prev != null) Txt(prev, ts(11.sp, C.Faint), Modifier.width(PrevW), maxLines = 2)
-        cells(type, values, implements).forEach { (v, u) -> Cell(v, u, done) }
+        SetNo(no, sub)
+        cells(type, values, implements).forEach { (v, u) -> Cell(v, u) }
         Box(Modifier.weight(1f))
-        trailing()
-        if (record) Ico(Icon.Trophy, 14.dp, C.Record)
-        if (record && recordFresh) Txt("рекорд", ts(11.sp, C.Record, FontWeight.SemiBold))
-        else if (rating != null) Txt(rating.label().lowercase(), ts(11.sp, if (done) C.Done else C.Muted))
+        if (rating != null) Txt(rating.label().lowercase(), ts(11.sp, C.Muted))
         RateDot(rating)
         Box(Modifier.width(6.dp))
     }
-}
-
-@Composable
-fun RecordCup(label: String) {
-    Box(Modifier.semantics { contentDescription = label }) { Ico(Icon.Trophy, 14.dp, C.Record) }
 }

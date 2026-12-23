@@ -1,5 +1,6 @@
 package train.server
 
+import kotlin.uuid.Uuid
 import jakarta.transaction.Transactional
 import jakarta.ws.rs.DELETE
 import jakarta.ws.rs.GET
@@ -173,7 +174,7 @@ class WorkoutResource(
         // не проскочит, пока её забирают
         val w = store.workoutRow(workoutId, forUpdate = true)?.takeIf { it.userId == user.id }?.stored?.record
             ?: throw notFound("нет тренировки $workoutId")
-        checkDevice(w, device)
+        checkDevice(w, device, s.id)
         if (store.exercises(user.id, listOf(s.exerciseId)).isEmpty()) throw badRequest("нет в справочнике: ${s.exerciseId}")
 
         val read = { lock: Boolean ->
@@ -205,8 +206,9 @@ class WorkoutResource(
     }
 
     /** Тренировку ведёт другое устройство — её забрали: запись с этого отвергается. */
-    private fun checkDevice(w: Workout, device: String?) {
+    private fun checkDevice(w: Workout, device: String?, setId: Uuid? = null) {
         if (device != null && w.device != null && w.device != device) {
+            syncEvent(if (setId == null) "workout" else "set", setId ?: w.id, STATUS_LOCKED, "locked")
             throw WebApplicationException(
                 Response.status(STATUS_LOCKED).entity(ApiError("тренировку ведёт другое устройство")).type(MediaType.APPLICATION_JSON).build(),
             )

@@ -1,5 +1,6 @@
 package train.app
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,8 +9,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -18,8 +19,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,9 +43,12 @@ import train.core.like
 import train.core.newId
 import train.core.outcome
 import train.core.outcomes
+import train.core.setRecords
+import train.core.setShares
 import kotlin.math.roundToLong
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
+import kotlin.uuid.Uuid
 
 // Итог тренировки: одна сводка, сердечки, комментарий, вес и фото — всё к этой тренировке
 
@@ -158,24 +164,34 @@ fun Finish(app: AppState) {
 
 
     Page {
-        Header("Тренировка завершена", app.workoutTitle(w))
-        Txt(w.startedAt.date().long() + " · " + w.startedAt.clock() + "–" + w.finishedAt!!.clock(), T.kicker)
-        Gap(12.dp)
-        TotalsRow(c.totals, c.bodyweightKg)
-        Gap(12.dp)
-        OutcomeChips(c)
+        Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Txt("Тренировка завершена", T.kicker)
+                Txt(app.workoutTitle(w), ts(23.sp, weight = FontWeight.Bold))
+                Txt(w.startedAt.date().short() + " · " + w.startedAt.clock() + "–" + w.finishedAt!!.clock(), T.meta)
+            }
+            Btn("Готово", { app.leaveFinished(Screen.Home) })
+        }
+        val bars = rememberFinishBars(app, w, c)
+        if (bars.isNotEmpty()) SetBars(bars.values.toList(), Modifier.padding(top = 20.dp).fillMaxWidth().height(92.dp))
+        FinishTotals(c.totals)
+        if (c.outcomes().keys.any { it != ItemOutcome.DONE }) {
+            Gap(12.dp)
+            OutcomeChips(c)
+        }
         WorkoutRecords(app, c)
 
         Section("Упражнения")
-        Txt("Сердечко — очень понравилось, агент чаще вернёт упражнение в план; палец вниз — не понравилось, заменит", T.small, Modifier.padding(bottom = 8.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val tints = tints(c.blocks.map { it.role })
-            c.blocks.forEachIndexed { bi, b ->
-                b.items.forEach { item ->
+        Surface(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                val tints = tints(c.blocks.map { it.role })
+                val rows = c.blocks.flatMapIndexed { bi, b -> b.items.map { Triple(b.blockId, tints[bi], it) } }
+                rows.forEachIndexed { i, (block, tint, item) ->
+                    if (i > 0) RowLine()
                     FinishItem(
-                        app, item, tints[bi],
-                        onLike = { likeHaptic(!item.liked); app.act { like(b.blockId, item.itemId, !item.liked) } },
-                        onDislike = { likeHaptic(!item.disliked); app.act { dislike(b.blockId, item.itemId, !item.disliked) } },
+                        app, item, tint, bars[item.itemId].orEmpty(),
+                        onLike = { likeHaptic(!item.liked); app.act { like(block, item.itemId, !item.liked) } },
+                        onDislike = { likeHaptic(!item.disliked); app.act { dislike(block, item.itemId, !item.disliked) } },
                     )
                 }
             }
@@ -190,7 +206,7 @@ fun Finish(app: AppState) {
         Section("Вес после тренировки")
         WorkoutWeight(app, w)
 
-        Section("Жир калипером")
+        Section("Складки и фото")
         // Складки нужны раз в 2–4 недели — по кнопке, чтобы не растягивать экран каждый раз
         val folds = app.cache.measurements.filter { it.workoutId == w.id && !it.deleted && it.type in foldTypes }
         var calipers by remember(w.id) { mutableStateOf(false) }
@@ -200,7 +216,7 @@ fun Finish(app: AppState) {
             Btn(if (folds.isEmpty()) "Замерить складки" else "Перемерить складки", { calipers = true }, Modifier.fillMaxWidth(), Kind.Ghost)
         }
 
-        Section("Фото")
+        Gap(8.dp)
         val photos = app.progress.photos.filter { it.workoutId == w.id }
         if (photos.isNotEmpty()) {
             PhotoGrid(app, photos)
@@ -215,62 +231,119 @@ fun Finish(app: AppState) {
     }
 }
 
+/** Подходы тренировки столбиками по упражнениям: те же доли, что потом покажет история; рекорд — с шапкой. */
+@Composable
+private fun rememberFinishBars(app: AppState, w: Workout, c: Comparison): Map<Uuid, List<SetBar>> {
+    val s = app.session!!
+    val best = (s.records ?: app.cache.records).without(w.id)
+    return remember(c, s.sets, best) {
+        val exercises = s.sets.mapNotNull { app.exercise(it.exerciseId) }.associateBy { it.id }
+        val shares = setShares(s.sets, exercises, c.bodyweightKg, best)
+        val records = setRecords(s.sets, exercises, c.bodyweightKg, best).keys
+        val byItem = s.sets.filter { it.done && !it.deleted }.sortedBy { it.setNo }.groupBy { it.itemId }
+        c.blocks.flatMap { it.items }.mapNotNull { item ->
+            byItem[item.itemId]?.let { sets ->
+                item.itemId to sets.map { SetBar(shares[it.id].barShare(), it.rating.barColor(), cap = it.id in records) }
+            }
+        }.toMap()
+    }
+}
+
+/** Время, подходы и объём — строкой, без карточек. */
+@Composable
+private fun FinishTotals(t: Totals) {
+    Row(Modifier.padding(top = 14.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Total(t.durationSec?.let { minutesText(it / 60) } ?: "—", "время")
+        Total(if (t.setsPlanned > 0) "${t.setsPlanned - t.setsSkipped} из ${t.setsPlanned}" else "${t.setsDone}", "подходы")
+        Total(thousands(t.volumeKg.roundToLong()) + " кг", "объём")
+    }
+}
+
+@Composable
+private fun Total(value: String, label: String) {
+    Column {
+        Txt(value, ts(22.sp, weight = FontWeight.Bold), maxLines = 1)
+        Txt(label, T.meta)
+    }
+}
+
+/** Тонкая черта между строками карточки. */
+@Composable
+fun RowLine() = Box(Modifier.fillMaxWidth().height(1.dp).background(C.Line))
+
+private val countWords = listOf("Один", "Два", "Три", "Четыре", "Пять", "Шесть", "Семь", "Восемь", "Девять")
+
 @Composable
 private fun WorkoutRecords(app: AppState, c: Comparison) {
     val sets = c.blocks.flatMap { it.items }.flatMap { item -> item.sets.mapNotNull { s ->
         s.record?.let { Triple(item, s.fact!!, it) }
     } }
-    if (sets.isEmpty() && c.volumeRecord == null) return
-    Section("Рекорды")
-    Surface(Modifier.fillMaxWidth(), radius = 14.dp) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val n = sets.size + if (c.volumeRecord == null) 0 else 1
+    if (n == 0) return
+    val title = if (n == 1) "Рекорд" else "${countWords.getOrNull(n - 1) ?: n} ${plural(n, "рекорд", "рекорда", "рекордов")}"
+    Txt(title, T.sec.silver(to = Color(0xFF9AA2AC)), Modifier.padding(top = 26.dp, bottom = 8.dp))
+    RecordSurface(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
             c.volumeRecord?.let { old ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RecordCup("Рекорд объёма")
-                    Column {
-                        Txt("Рекорд объёма — ${thousands(c.totals.volumeKg.roundToLong())} кг", ts(14.sp, C.Record, FontWeight.SemiBold))
-                        Txt("Было ${thousands(old.volumeKg.roundToLong())} кг · ${old.date.dayMonth()}", T.small)
-                    }
-                }
+                RecordRow("Объём", "Рекорд объёма", "${thousands(c.totals.volumeKg.roundToLong())} кг", "${thousands(old.volumeKg.roundToLong())} кг · ${old.date.dayMonth()}")
             }
-            sets.forEach { (item, fact, old) ->
-                val name = app.exercise(old.exerciseId)?.nameRu ?: item.name ?: "Упражнение"
-                val implements = app.exercise(old.exerciseId)?.implements ?: 1
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RecordCup("Рекорд: $name")
-                    Column {
-                        Txt("$name — ${short(fact.recordType, SetValues(fact.weight, fact.reps, fact.extraWeight, fact.seconds), implements)}", ts(14.sp, C.Record, FontWeight.SemiBold))
-                        val before = old.set
-                        Txt("Было ${short(before.recordType, SetValues(before.weight, before.reps, before.extraWeight, before.seconds), implements)} · ${old.date.dayMonth()}", T.small)
-                    }
-                }
+            sets.forEachIndexed { i, (item, fact, old) ->
+                if (i > 0 || c.volumeRecord != null) RowLine()
+                val ex = app.exercise(old.exerciseId)
+                val name = ex?.nameRu ?: item.name ?: "Упражнение"
+                val implements = ex?.implements ?: 1
+                val before = old.set
+                RecordRow(
+                    name, name, short(fact.recordType, SetValues(fact.weight, fact.reps, fact.extraWeight, fact.seconds), implements),
+                    "${short(before.recordType, SetValues(before.weight, before.reps, before.extraWeight, before.seconds), implements)} · ${old.date.dayMonth()}",
+                )
             }
         }
     }
 }
 
 @Composable
-private fun FinishItem(app: AppState, item: ItemComparison, tint: Tint, onLike: () -> Unit, onDislike: () -> Unit) {
+private fun RecordRow(name: String, label: String, value: String, before: String) {
+    Row(
+        Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "$label — $value. Было $before" }.padding(vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Txt(name, T.strong, maxLines = 2)
+            Txt("было $before", T.meta)
+        }
+        Txt(value, ts(19.sp, weight = FontWeight.Bold).silver(Color(0xFFF4F6F8)), maxLines = 1)
+    }
+}
+
+@Composable
+private fun FinishItem(app: AppState, item: ItemComparison, tint: Tint, bars: List<SetBar>, onLike: () -> Unit, onDislike: () -> Unit) {
     val ex = app.exercise(item.exerciseId)
     val out = item.outcome
     val grey = out == ItemOutcome.SKIPPED || out == ItemOutcome.REMOVED
-    Surface(Modifier.fillMaxWidth(), radius = 12.dp) {
-        Row(Modifier.padding(start = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Thumb(app, ex, tint, 40.dp, Modifier.exerciseLink(app, item.exerciseId, item.name ?: ex?.nameRu), grey = grey)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Txt(item.name ?: ex?.nameRu ?: "Упражнение", ts(14.sp, if (grey) C.Muted else C.Text, FontWeight.SemiBold), Modifier.exerciseLink(app, item.exerciseId, item.name ?: ex?.nameRu), maxLines = 2)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Ico(out.icon(), 13.dp, out.color())
-                    Txt(factLine(item, ex?.recordType ?: RecordType.WEIGHT_REPS, ex?.implements ?: 1), ts(12.sp, C.Muted), Modifier.weight(1f, fill = false), maxLines = 1)
-                    item.sets.mapNotNull { it.fact }.forEach { RateDot(it.rating, 7.dp) }
-                }
+    val name = item.name ?: ex?.nameRu ?: "упражнение"
+    Row(Modifier.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Thumb(app, ex, tint, 40.dp, Modifier.exerciseLink(app, item.exerciseId, item.name ?: ex?.nameRu), grey = grey)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Txt(item.name ?: ex?.nameRu ?: "Упражнение", ts(15.sp, if (grey) C.Muted else C.Text, FontWeight.SemiBold), Modifier.exerciseLink(app, item.exerciseId, item.name ?: ex?.nameRu), maxLines = 2)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (out != ItemOutcome.DONE) Ico(out.icon(), 13.dp, out.color())
+                if (bars.isNotEmpty()) SetBars(listOf(bars.map { it.copy(cap = false) }), Modifier.width((bars.size * 8).dp).height(14.dp))
+                Txt(factLine(item, ex?.recordType ?: RecordType.WEIGHT_REPS, ex?.implements ?: 1), T.meta, Modifier.weight(1f, fill = false), maxLines = 1)
             }
-            IconBtn(Icon.Dislike, onDislike, 40.dp, if (item.disliked) C.Dislike else C.Dash, fill = item.disliked, iconSize = 20.dp,
-                label = "Дизлайк: ${item.name ?: ex?.nameRu ?: "упражнение"}")
-            IconBtn(Icon.Heart, onLike, 44.dp, if (item.liked) C.Heart else C.Dash, fill = item.liked, iconSize = 22.dp,
-                label = "Сердечко: ${item.name ?: ex?.nameRu ?: "упражнение"}")
         }
+        LikeBtn(Icon.Dislike, "Дизлайк: $name", item.disliked, Color(0xFF4A4028), C.Dislike, onDislike)
+        LikeBtn(Icon.Heart, "Сердечко: $name", item.liked, Color(0xFF4A2C2E), C.Heart, onLike)
     }
+}
+
+@Composable
+private fun LikeBtn(icon: Icon, label: String, on: Boolean, base: Color, tint: Color, onClick: () -> Unit) {
+    Box(
+        Modifier.size(44.dp).semantics { contentDescription = label }.tactile(if (on) base else C.Key, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Ico(icon, 20.dp, if (on) tint else C.Muted, fill = on) }
 }
 
 /** Взвешивание этой тренировки: по нему считан её объём, в истории оно рядом с ней. */
@@ -282,7 +355,6 @@ fun WorkoutWeight(app: AppState, w: Workout) {
         .maxByOrNull { it.measuredAt }
     val parsed = parseNum(value)?.takeIf { it in 20.0..400.0 }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.width(56.dp).height(48.dp).clip(RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) { Ico(Icon.Scale, 26.dp, if (mine != null) C.Lime else C.Muted) }
         NumField(
             value, { value = it }, Modifier.weight(1f).height(48.dp), decimal = true,
             placeholder = before?.let { num(it.value) } ?: "кг", style = ts(18.sp, weight = FontWeight.SemiBold), unit = "кг",
@@ -293,16 +365,11 @@ fun WorkoutWeight(app: AppState, w: Workout) {
                 val v = parsed ?: return@Btn
                 app.saveMeasurements(listOf(mine?.copy(value = v) ?: Measurement(newId(), BODYWEIGHT, v, "kg", Clock.System.now(), workoutId = w.id)))
             },
-            Modifier.width(112.dp), enabled = parsed != null && parsed != mine?.value,
+            Modifier.weight(1f), enabled = parsed != null && parsed != mine?.value,
         )
     }
-    Gap(6.dp)
-    Txt(
-        when {
-            mine != null -> "Привязан к этой тренировке: объём с собственным весом считан с ${num(mine.value)} кг"
-            before != null -> "Пока объём считан с прошлого взвешивания — ${num(before.value)} кг, ${before.measuredAt.date().dayMonth()}"
-            else -> "Взвешиваний ещё не было: подходы с собственным весом не входят в объём"
-        },
-        T.small,
-    )
+    if (mine == null && before == null) {
+        Gap(6.dp)
+        Txt("Взвешиваний ещё не было: подходы с собственным весом не входят в объём", T.small)
+    }
 }

@@ -84,19 +84,25 @@ test('галерея замеров раскрывается на девять �
   await enterMeasurements(f.ownKey);
   const gallery = phone.button('Галерея · 18 фото');
   const tiles = phone.text(/^\d+ (ноября|октября) · спереди$/);
-  await expect.poll(async () => {
-    const box = await down(gallery);
-    if (box.y < 260) return true;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.wheel(0, 180);
-    return false;
-  }).toBe(true);
-  await expect(tiles).toHaveCount(0);
+  // Свёрнутая галерея — у конца страницы: поднять её к верху можно только раскрытой
+  const raise = async () => {
+    await expect.poll(async () => {
+      const box = await down(gallery);
+      if (box.y < 260) return true;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(0, 180);
+      return false;
+    }).toBe(true);
+  };
+  // Над галереей — пара «первый и последний»: её две подписи есть всегда
+  await down(gallery);
+  await expect(tiles).toHaveCount(2);
   await expect(phone.button('Фото за окт 2025')).toHaveCount(0);
 
   await phone.tap(gallery);
-  await expect(tiles).toHaveCount(9);
-  const newest = phone.text('15 ноября · спереди');
+  await raise();
+  await expect(tiles).toHaveCount(11);
+  const newest = phone.text('15 ноября · спереди').last();
   const older = phone.text('10 октября · спереди');
   await expect(newest).toBeVisible();
   await expect(older).toHaveCount(0);
@@ -112,14 +118,15 @@ test('галерея замеров раскрывается на девять �
   await phone.press('Фото за окт 2025');
   const oldestMonth = phone.text('25 октября · спереди');
   await expect(oldestMonth).toBeVisible();
-  await expect(newest).toHaveCount(0);
+  await expect(phone.text('15 ноября · спереди')).toHaveCount(1);
   await phone.tap(oldestMonth);
   await expect(phone.button('Закрыть')).toBeVisible();
   await phone.press('Закрыть');
 
   await phone.tap(gallery);
-  await expect(tiles).toHaveCount(0);
+  await expect(tiles).toHaveCount(2);
   await phone.tap(gallery);
+  await raise();
   await expect(oldestMonth).toBeVisible();
 });
 

@@ -38,7 +38,8 @@ function doneSets() {
 test('офлайн: подход и заминка в очереди, после сети — ровно по одному', async () => {
   ex.calf = gym('exercise', 'add', '--ru', 'Подъём на носки', '--type', 'REPS').id;
   ex.fold = gym('exercise', 'add', '--ru', 'Наклон к ногам сидя', '--type', 'TIME').id;
-  planId = gym('plan', 'put', jsonFile({
+  // Намеренно без COOLDOWN: проверяем добавление заминки на телефоне (ADR 0018).
+  planId = gym('plan', 'put', '--force', jsonFile({
     date: today(),
     title: 'E2E офлайн',
     body: { blocks: [{ role: 'MAIN', items: [{ exerciseId: ex.calf, sets: [{ repsMin: 15, repsMax: 20 }, { repsMin: 15, repsMax: 20 }] }] }] },
@@ -47,7 +48,7 @@ test('офлайн: подход и заминка в очереди, после
   await phone.open();
   await phone.fill(page.getByRole('textbox').first(), key(), 0);
   await phone.press('Подключить');
-  await phone.see('СЕГОДНЯ');
+  await phone.see('Сегодня');
   await phone.tap(phone.button(/^E2E офлайн/));
   await phone.press('Начать тренировку');
   await expect(phone.button('Меню: Подъём на носки')).toBeVisible();
@@ -90,5 +91,5 @@ test('офлайн: подход и заминка в очереди, после
   await phone.press('Завершить');
   await phone.see('Тренировка завершена');
   await phone.press('Готово');
-  await phone.see('СЕГОДНЯ');
+  await phone.see('Сегодня');
 });

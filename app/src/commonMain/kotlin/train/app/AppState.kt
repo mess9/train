@@ -5,15 +5,18 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
-import kotlinx.coroutines.CoroutineScope
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.offsetAt
 import kotlinx.datetime.minus
-import kotlinx.datetime.plus
+import kotlinx.datetime.offsetAt
 import kotlinx.serialization.Serializable
 import train.client.ApiClient
 import train.client.ApiException
@@ -25,56 +28,41 @@ import train.client.send
 import train.client.sync.QueueState
 import train.client.sync.QueueSynchronizer
 import train.core.BlockRole
+import train.core.Comparison
 import train.core.DEVICE_APK
 import train.core.DEVICE_HEADER
 import train.core.DEVICE_KIND_HEADER
 import train.core.DEVICE_WEB
-import train.core.Comparison
 import train.core.Exercise
-import train.core.ServerInfo
+import train.core.ExerciseBest
 import train.core.LayoutBlock
 import train.core.Me
 import train.core.Measurement
 import train.core.Plan
 import train.core.PlanPut
 import train.core.Profile
-import train.core.RestTimer
 import train.core.Records
-import train.core.StatsPeriod
-import train.core.BackLayers
-import train.core.close
-import train.core.ExerciseBest
-import train.core.bodyweightFor
-import train.core.withCompletedWorkout
-import train.core.withPending
-import train.core.Tools
-import train.core.loadRest
-import train.core.loadTools
-import train.core.saveRest
-import train.core.saveTools
+import train.core.ServerInfo
 import train.core.Session
 import train.core.SetFact
-import train.core.SyncRecord
-import train.core.TrainJson
+import train.core.StatsPeriod
 import train.core.Workout
 import train.core.WorkoutLayout
+import train.core.WorkoutBars
 import train.core.WorkoutVolume
 import train.core.accepted
+import train.core.bodyweightFor
+import train.core.close
 import train.core.conflict
-import train.core.loadSession
 import train.core.measure
 import train.core.moveItem
 import train.core.newId
 import train.core.presets
-import train.core.saveSession
 import train.core.snapshot
 import train.core.start
 import train.core.taken
 import train.core.unsentOf
-import kotlin.time.Clock
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.Instant
-import kotlin.uuid.Uuid
+import train.core.withCompletedWorkout
 
 /** Экраны. Подключение и «открыто в другой вкладке» — не в стеке, их выбирает [App]. */
 sealed interface Screen {
@@ -163,7 +151,10 @@ fun parseKeyLink(text: String): Pair<String?, String> {
 }
 
 class AppState(private val scope: CoroutineScope) {
-    private val storage = DeviceStorage
+    private val storage = LocalStorage(DeviceStorage)
+    val storageWarning get() = storage.warning
+    val storageBlocked get() = storage.blocked
+    val storageErrors get() = storage.errors
     private val http = httpClient()
 
     /** ID установки: создаётся один раз. Переустановка или очистка данных — новое устройство. */
@@ -180,10 +171,11 @@ class AppState(private val scope: CoroutineScope) {
     /** Ключ и его пользователь, подтверждённый `/me` в этом запуске: до этого очередь не уходит. */
     private var owner: Pair<String, Uuid>? = null
 
-    var session by mutableStateOf(storage.loadSession())
+    var session by mutableStateOf(storage.session())
         private set
-    var cache by mutableStateOf(storage.read(CACHE_KEY)?.let { runCatching { TrainJson.decodeFromString(Cache.serializer(), it) }.getOrNull() } ?: Cache())
-        private set
+    private val data = AppCache(storage) { session }
+    val cache get() = data.cache
+    private fun saveCache(value: Cache) = data.saveCache(value)
     var link by mutableStateOf(Link.ONLINE)
         private set
 
@@ -201,96 +193,33 @@ class AppState(private val scope: CoroutineScope) {
     var serverInfo by mutableStateOf<ServerInfo?>(null)
         private set
 
-    // Отдых и таймеры пишутся на диск при каждой смене: обновление APK или выгрузка приложения
-    // системой посреди отдыха не сбрасывают полоску и сигнал. Отдых — только у идущей тренировки.
-    private var restState by mutableStateOf(if (session?.active != null) storage.loadRest(Clock.System.now()) else null)
-    var rest: RestTimer?
-        get() = restState
-        set(v) {
-            if (v == restState) return
-            restState = v
-            runCatching { storage.saveRest(v) }
-        }
+    private val clocks = WorkoutClocks(storage, session?.active != null)
+    var rest by clocks::rest
+    var tools by clocks::tools
     /** С какой сборки открыть гантельбилдер; экран забирает и обнуляет. */
     var builderPreset: BuilderPreset? = null
     /** Перестановка, чью плашку в отдыхе скрыли ✕: упражнение и проход подхода перед ней. */
     var gearHidden by mutableStateOf<Pair<Uuid?, Int>?>(null)
-    private var toolsState by mutableStateOf(storage.loadTools())
-    var tools: Tools
-        get() = toolsState
-        set(v) {
-            if (v == toolsState) return
-            toolsState = v
-            runCatching { storage.saveTools(v) }
-        }
 
     /** Подход, отмеченный последним: (упражнение раскладки, номер). Держит строку в свёрнутой карточке. */
     var justRated by mutableStateOf<Pair<Uuid, Int>?>(null)
 
-    // Навигация: стек экранов в такт истории браузера — «назад» на Android работает как в приложении.
-    // Каждая запись истории помнит свою глубину; popstate сверяет стек с ней. Счётчика «пропустить
-    // следующий popstate» нет: потерянное или лишнее событие не съедает следующее «назад».
-
-    var stack by mutableStateOf(listOf<Screen>(Screen.Home))
-        private set
-
-    val screen get() = stack.last()
+    private val navigation = AppNavigation {
+        val finished = session?.workout?.active == false
+        if (finished) leaveFinished(Screen.Home)
+        finished
+    }
+    val stack get() = navigation.stack
+    val screen get() = navigation.screen
+    val backLayers get() = navigation.backLayers
+    fun go(s: Screen) = navigation.go(s)
+    fun replace(s: Screen) = navigation.replace(s)
+    fun root(s: Screen) = navigation.root(s)
+    fun back() = navigation.back()
 
     /** Состояние замеров переживает переход в историю, настройки и обратно. */
     var measurementPeriod by mutableStateOf(StatsPeriod.MONTH)
     val expandedMeasurements = mutableStateMapOf<String, Boolean>()
-
-    val backLayers = BackLayers { syncBackDepth() }
-    private val depth get() = stack.size - 1 + backLayers.size
-    private var receivingPop = false
-
-    private fun syncBackDepth() {
-        if (!receivingPop) BackStack.sync(depth)
-    }
-
-
-    fun go(s: Screen) {
-        stack = stack + s
-        syncBackDepth()
-    }
-
-    /** Заменить текущий экран, не добавляя шаг «назад». */
-    fun replace(s: Screen) {
-        stack = stack.dropLast(1) + s
-    }
-
-    /** Вкладки нижней панели и выход из тренировки: стек сначала. */
-    fun root(s: Screen) {
-        stack = if (s == Screen.Home) listOf(Screen.Home) else listOf(Screen.Home, s)
-        syncBackDepth()
-    }
-
-    fun back() {
-        if (backLayers.back()) {
-            syncBackDepth()
-            return
-        }
-        if (stack.size <= 1) return
-        // Закрыть нечего (тренировку забрали) — обычный шаг назад, иначе «назад» застрянет на экране
-        if (screen == Screen.Finish && session?.workout?.active == false) leaveFinished(Screen.Home)
-        else stack = stack.dropLast(1)
-        syncBackDepth()
-    }
-
-    private fun onPop() {
-        var remaining = (depth - BackStack.depth()).coerceAtLeast(0)
-        receivingPop = true
-        try {
-            while (remaining-- > 0) {
-                val previous = depth
-                back()
-                if (depth >= previous) break // Занятый слой поглощает возврат.
-            }
-        } finally {
-            receivingPop = false
-            syncBackDepth()
-        }
-    }
 
     /** Экранное «Готово» и системная «Назад» одинаково сохраняют завершённый факт. */
     fun leaveFinished(to: Screen) {
@@ -337,7 +266,7 @@ class AppState(private val scope: CoroutineScope) {
     // Замок тренировки: её ведёт одно устройство (ADR 0007)
 
     var ask by mutableStateOf<Ask?>(null)
-    var takenNotice by mutableStateOf(storage.read(TAKEN_KEY)?.let { runCatching { TrainJson.decodeFromString(TakenNotice.serializer(), it) }.getOrNull() })
+    var takenNotice by mutableStateOf(storage.decode(TAKEN_KEY, TakenNotice.serializer()))
         private set
     var taking by mutableStateOf(false)
         private set
@@ -384,14 +313,14 @@ class AppState(private val scope: CoroutineScope) {
                 val ids = d.workout.layout.blocks.flatMap { b -> b.items.map { it.exerciseId } }.toSet() + d.sets.map { it.exerciseId }
                 val previous = runCatching { c.lastSets(ids, exclude = id) }
                     .getOrElse { cache.lastSets.filter { it.exerciseId in ids && it.workoutId != id } }
-                val records = fetchRecords(c, id)
+                val records = data.fetchRecords(c, id)
                 val s = session
                 if (key != k || s == null || s.active != null) return@launch
                 takes++
                 val next = s.taken(id).copy(workout = d.workout, sets = d.sets, exercises = cache.exercises.filter { it.id in ids }, previous = previous, records = records)
                 storage.saveSession(next)
                 session = next
-                remember(d.workout)
+                data.remember(d.workout)
                 ask = null
                 rest = null
                 wake(true)
@@ -425,10 +354,10 @@ class AppState(private val scope: CoroutineScope) {
         if (w == null && lost == 0) return
         val title = workoutTitle(w ?: cache.workouts.firstOrNull { it.id == workoutId })
         act { taken(workoutId) }
-        server?.let(::remember)
+        server?.let(data::remember)
         val notice = TakenNotice(title, lost, server?.deviceKind)
         takenNotice = notice
-        runCatching { storage.write(TAKEN_KEY, TrainJson.encodeToString(TakenNotice.serializer(), notice)) }
+        storage.encode(TAKEN_KEY, TakenNotice.serializer(), notice)
         if (w != null) {
             rest = null
             wake(false)
@@ -446,32 +375,10 @@ class AppState(private val scope: CoroutineScope) {
             bodyweightFor(w, cache.measurements), (s.records ?: cache.records).without(w.id))
     }
 
-    private fun pendingWorkoutIds(): Set<Uuid> = session?.outbox?.pending.orEmpty().mapNotNull {
-        when (val r = it.record) {
-            is Workout -> r.id
-            is SetFact -> r.workoutId
-            is Measurement -> r.workoutId
-        }
-    }.toSet()
-
-    private suspend fun fetchRecords(c: ApiClient, exclude: Uuid? = null): Records {
-        val pending = pendingWorkoutIds()
-        val local = cache.records
-        return try {
-            // Запрос и отправка очереди идут одновременно: учитываем её и до запроса, и после.
-            c.records(exclude = exclude).withPending(local, pending, exclude)
-                .withPending(cache.records, pendingWorkoutIds(), exclude)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            exclude?.let { cache.records.without(it) } ?: cache.records
-        }
-    }
-
     private fun loadWorkoutRecords(id: Uuid) {
         val k = key ?: return
         scope.launch {
-            val best = fetchRecords(client(k), id)
+            val best = data.fetchRecords(client(k), id)
             if (key == k && session?.workout?.id == id) act { copy(records = best) }
         }
     }
@@ -571,20 +478,13 @@ class AppState(private val scope: CoroutineScope) {
                 if (key != k) return@launch
                 adopt(me, k)
                 serverInfo = runCatching { c.info() }.getOrNull() ?: serverInfo
-                val today = now.date()
-                val plans = c.plans(today.minus(DatePeriod(days = 60)), today.plus(DatePeriod(days = 14)))
-                val exercises = c.exercises()
-                val workouts = c.workouts(today.minus(DatePeriod(days = 120)), null)
-                val measurements = c.measurements()
-                val lastSets = exercises.map { it.id }.chunked(40).flatMap { c.lastSets(it) }
-                val records = fetchRecords(c)
-                val profile = runCatching { c.profile() }.getOrNull() ?: cache.profile
+                val downloaded = data.download(c, me, now)
                 if (key != k) return@launch
                 // Тренировку этого телефона на сервере ведёт другое устройство — её забрали
                 val mine = session?.workout
-                workouts.firstOrNull { it.id == mine?.id }?.takeIf { it.device != null && it.device != deviceId && gen == takes }
+                downloaded.workouts.firstOrNull { it.id == mine?.id }?.takeIf { it.device != null && it.device != deviceId && gen == takes }
                     ?.let { onTaken(it.id, it) }
-                saveCache(withUnsent(Cache(me, plans, exercises, lastSets, workouts, measurements, now, profile, records)))
+                saveCache(data.withUnsent(downloaded))
                 session?.takeIf { it.records == null }?.workout?.id?.let { loadWorkoutRecords(it) }
                 if (link != Link.OTHER_USER) link = Link.ONLINE
                 poke()
@@ -702,40 +602,6 @@ class AppState(private val scope: CoroutineScope) {
         }
     }
 
-    private fun saveCache(c: Cache) {
-        cache = c
-        runCatching { storage.write(CACHE_KEY, TrainJson.encodeToString(Cache.serializer(), c)) }
-    }
-
-    /**
-     * Неотправленное из очереди — поверх ответа сервера: обновление не прячет из истории и
-     * замеров то, чего сервер ещё не видел.
-     */
-    private fun withUnsent(c: Cache): Cache {
-        val s = session?.takeIf { it.userId == c.me?.userId } ?: return c
-        val local = s.outbox.pending.map { it.record }
-        return c.copy(
-            workouts = merged(c.workouts, local.filterIsInstance<Workout>()).sortedByDescending { it.startedAt },
-            measurements = merged(c.measurements, local.filterIsInstance<Measurement>()).sortedByDescending { it.measuredAt },
-        )
-    }
-
-    private fun <T : SyncRecord> merged(base: List<T>, newer: List<T>): List<T> {
-        val ids = newer.map { it.id }.toSet()
-        return base.filterNot { it.id in ids } + newer.filterNot { it.deleted }
-    }
-
-    /** Ответ сервера на отправку — сразу в историю и замеры, не дожидаясь обновления. */
-    private fun remember(server: SyncRecord) {
-        val c = cache
-        val next = when (server) {
-            is Workout -> c.copy(workouts = merged(c.workouts, listOf(server)).sortedByDescending { it.startedAt })
-            is Measurement -> c.copy(measurements = merged(c.measurements, listOf(server)).sortedByDescending { it.measuredAt })
-            is SetFact -> return
-        }
-        saveCache(withUnsent(next))
-    }
-
     /** Замер виден в «Раньше» сразу, ещё до отправки; исправленный заменяет прежний. */
     fun rememberMeasurements(ms: List<Measurement>) {
         val ids = ms.map { it.id }.toSet()
@@ -764,12 +630,12 @@ class AppState(private val scope: CoroutineScope) {
             when (result) {
                 is SendResult.Accepted -> {
                     act { accepted(pending, result.server) }
-                    remember(result.server)
+                    data.remember(result.server)
                     link = Link.ONLINE
                 }
                 is SendResult.Conflict -> {
                     act { conflict(result.server, result.serverOp) }
-                    remember(result.server)
+                    data.remember(result.server)
                     link = Link.ONLINE
                 }
                 is SendResult.Rejected -> {
@@ -838,6 +704,17 @@ class AppState(private val scope: CoroutineScope) {
     val comparisonLoading = mutableStateMapOf<Uuid, Boolean>()
     val comparisonErrors = mutableStateMapOf<Uuid, String>()
 
+    internal fun afterHistoryEdit(w: Workout) {
+        comparisonWorkouts[w.id] = w
+        if (cache.workouts.any { it.id == w.id }) data.remember(w)
+        comparisons.remove(w.id)
+        volumes.remove(w.id)
+        bars.remove(w.id)
+        loadComparison(w.id)
+        loadVolumes()
+        refresh()
+    }
+
     fun loadComparison(id: Uuid) {
         if (comparisonLoading[id] == true || (id in comparisons && (id in comparisonWorkouts || cache.workouts.any { it.id == id }))) return
         comparisonLoading[id] = true
@@ -863,12 +740,19 @@ class AppState(private val scope: CoroutineScope) {
     /** Объём тренировок для списка истории: считает сервер, у телефона нет всех подходов. */
     val volumes = mutableStateMapOf<Uuid, WorkoutVolume>()
 
+    /** Подходы тренировок столбиками — для списка истории, оттуда же. */
+    val bars = mutableStateMapOf<Uuid, WorkoutBars>()
+
     fun loadVolumes() {
         val k = key ?: return
         scope.launch {
             // Сервер без этого запроса (старая сборка) — список просто без объёма
             runCatching { client(k).volumes(Clock.System.now().date().minus(DatePeriod(days = 365)), null) }
                 .onSuccess { vs -> if (key == k) volumes.putAll(vs.associateBy { it.workoutId }) }
+        }
+        scope.launch {
+            runCatching { client(k).bars(Clock.System.now().date().minus(DatePeriod(days = 365)), null) }
+                .onSuccess { bs -> if (key == k) bars.putAll(bs.associateBy { it.workoutId }) }
         }
     }
 
@@ -923,6 +807,7 @@ class AppState(private val scope: CoroutineScope) {
         comparisonWorkouts.remove(id)
         comparisonErrors.remove(id)
         volumes.remove(id)
+        bars.remove(id)
         saveCache(
             cache.copy(
                 workouts = cache.workouts.filterNot { it.id == id },
@@ -933,8 +818,9 @@ class AppState(private val scope: CoroutineScope) {
     }
 
     fun start() {
+        if (storage.blocked) return
         BackStack.sync(0)
-        BackStack.onPop { onPop() }
+        BackStack.onPop { navigation.onPop() }
         onOnline { poke(); refresh(force = false); progress.retry() }
         onVisible {
             poke()

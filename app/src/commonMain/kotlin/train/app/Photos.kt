@@ -38,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -57,6 +59,7 @@ import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import kotlinx.datetime.toInstant
 import train.core.Photo
+import train.core.comparisonGroups
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
@@ -95,11 +98,11 @@ fun PhotoButtons(app: AppState, workoutId: Uuid?) {
 @Composable
 private fun PhotoBtn(icon: Icon, label: String, modifier: Modifier, onClick: () -> Unit) {
     Row(
-        modifier.clip(RoundedCornerShape(12.dp)).background(C.Field).tap(onClick).padding(vertical = 12.dp),
+        modifier.tactile(C.Key, onClick = onClick).padding(vertical = 13.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Ico(icon, 20.dp, C.Lime)
+        Ico(icon, 20.dp)
         Txt(label, ts(14.sp, C.Text, FontWeight.SemiBold))
     }
 }
@@ -124,7 +127,7 @@ fun PhotoGallery(app: AppState, photos: List<Photo>) {
     val grid = rememberLazyGridState()
     val galleryWidth = Modifier.widthIn(max = 420.dp).fillMaxWidth()
     Row(
-        galleryWidth.clip(RoundedCornerShape(14.dp)).background(C.Card)
+        galleryWidth.clip(RoundedCornerShape(14.dp)).background(C.Panel)
             .tap { expanded = !expanded }
             .semantics {
                 role = Role.Button
@@ -174,6 +177,19 @@ fun PhotoGallery(app: AppState, photos: List<Photo>) {
     }
 }
 
+/** Превью чуть приглушены: снимок не должен кричать громче цифр. Открытый — как снят. */
+private val calm = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.72f) })
+
+/** Первый и последний снимок одного ракурса рядом. */
+@Composable
+fun PhotoPair(app: AppState, photos: List<Photo>) {
+    val shots = remember(photos) { comparisonGroups(photos).firstOrNull()?.photos } ?: return
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        PhotoTile(app, shots.last(), Modifier.weight(1f))
+        PhotoTile(app, shots.first(), Modifier.weight(1f))
+    }
+}
+
 private data class PhotoMonth(val date: LocalDate, val firstPhoto: Int)
 
 @Composable
@@ -193,7 +209,7 @@ private fun PhotoTimeline(months: List<PhotoMonth>, grid: LazyGridState, modifie
         }
     }
     LazyColumn(
-        modifier.clip(RoundedCornerShape(10.dp)).background(C.Card),
+        modifier.clip(RoundedCornerShape(10.dp)).background(C.Panel),
         state = timeline,
     ) {
         itemsIndexed(months, key = { _, month -> month.date.toString() }) { index, month ->
@@ -201,7 +217,7 @@ private fun PhotoTimeline(months: List<PhotoMonth>, grid: LazyGridState, modifie
             val label = month.date.monthAlone()
             Column(
                 Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(10.dp))
-                    .background(if (visible) C.Field else C.Card)
+                    .background(if (visible) C.Field else Color.Transparent)
                     .tap { scope.launch { grid.scrollToItem(month.firstPhoto) } }
                     .semantics {
                         role = Role.Button
@@ -223,7 +239,7 @@ private fun PhotoTile(app: AppState, photo: Photo, modifier: Modifier) {
     LaunchedEffect(photo.id) { app.progress.thumb(photo.id) }
     val img = app.progress.thumbs[photo.id]
     Box(modifier.aspectRatio(PHOTO_ASPECT_RATIO).clip(RoundedCornerShape(10.dp)).background(C.Field).tap { app.progress.open(photo.id) }) {
-        if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (img != null) Image(img, null, Modifier.fillMaxSize().vignette(), contentScale = ContentScale.Crop, colorFilter = calm)
         else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Ico(Icon.Image, 24.dp, C.Faint) }
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0x99000000)).padding(horizontal = 6.dp, vertical = 3.dp)) {
             Txt(photo.takenAt.date().dayMonth() + (poseLabel(photo.pose)?.let { " · " + it.lowercase() } ?: ""), ts(10.sp, C.Soft), maxLines = 1)

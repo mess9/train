@@ -10,10 +10,12 @@ import train.core.API_PREFIX
 import train.core.BODYWEIGHT
 import train.core.Stats
 import train.core.WeekSummary
+import train.core.WorkoutBars
 import train.core.WorkoutVolume
 import train.core.monday
 import train.core.stats
 import train.core.weeks
+import train.core.workoutBars
 import train.core.workoutVolumes
 
 /**
@@ -71,6 +73,33 @@ class StatsResource(
             user.id, BODYWEIGHT, days.end(end),
         ) { it.measurement() }
         return workoutVolumes(workouts, sets, store.exercises(user.id, sets.map { it.exerciseId }.toSet()), weights)
+    }
+
+    /**
+     * Подходы тренировок столбиками для списка истории ([workoutBars]); период — как у [volumes].
+     * Подходы читаются все до конца периода: высота считается от максимума за всё прошлое.
+     */
+    @GET
+    @Path("bars")
+    fun bars(@QueryParam("from") from: String?, @QueryParam("to") to: String?): List<WorkoutBars> {
+        val end = parseDate(to) ?: days.today()
+        val start = parseDate(from) ?: end.minus(DatePeriod(days = 119))
+        if (start > end) throw badRequest("from позже to")
+        val shown = db.list(
+            "select id from workout where user_id = ? and not deleted and start_date >= ? and start_date <= ?",
+            user.id, start, end,
+        ) { it.uuidReq("id") }.toSet()
+        if (shown.isEmpty()) return emptyList()
+        val workouts = db.list("select * from workout where user_id = ? and not deleted and start_date <= ?", user.id, end) { it.workout() }
+        val sets = db.list(
+            "select * from workout_set where workout_id = any(?) and done and not deleted",
+            UuidList(workouts.map { it.id }),
+        ) { it.setFact() }
+        val weights = db.list(
+            "select * from measurement where user_id = ? and type = ? and not deleted and measured_at < ? order by measured_at",
+            user.id, BODYWEIGHT, days.end(end),
+        ) { it.measurement() }
+        return workoutBars(workouts, sets, store.exercises(user.id, sets.map { it.exerciseId }.toSet()), weights, shown)
     }
 
     /**

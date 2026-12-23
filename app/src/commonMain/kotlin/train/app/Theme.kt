@@ -89,30 +89,40 @@ object C {
     val Muted = Color(0xFFA6ABB3)
     val Faint = Color(0xFF868B93)
     val Card = Color(0xFF1A1C20)
+    /** Карточка на фоне экрана: чуть прозрачная, цвет экрана сквозит. [Card] — непрозрачная, для листов. */
+    val Panel = Color(0xE61B1E23)
+    /** Карточка сегодняшней тренировки. */
+    val Today = Color(0xE6262B2A)
+    /** Утопленное поле значения. */
+    val Well = Color(0xFF0F1216)
+    val Line = Color(0x12FFFFFF)
+    /** Светлый металл: шапка рекордного столбика. */
+    val Silver = Color(0xFFEEF1F4)
+    /** Кнопка без акцента. */
+    val Key = Color(0xFF2C3036)
     val Border = Color(0xFF2E3238)
     val Field = Color(0xFF24272C)
     val Bar = Color(0xFF131417)
     val Dash = Color(0xFF3A3F46)
-    val Lime = Color(0xFFC8F25A)
+    val Lime = Color(0xFFC3E071)
     val OnLime = Color(0xFF111111)
     /** Оценки: легко — синий (можно больше), норм — зелёный, тяжело — красный. */
-    val Easy = Color(0xFF5AA9F2)
-    val Normal = Color(0xFF5ACF7E)
-    val Hard = Color(0xFFFF6B6B)
+    val Easy = Color(0xFF7EA9D6)
+    val Normal = Color(0xFF7DBD92)
+    val Hard = Color(0xFFDD8583)
     /** Исход упражнения в итогах и истории: сделано — зелёный, частично или замена — жёлтый. */
-    val Good = Color(0xFF5ACF7E)
-    val Warn = Color(0xFFF2C94C)
+    val Good = Color(0xFF7DBD92)
+    val Warn = Color(0xFFDDBB66)
     /** Удаление и «убрать»: красный, как «тяжело». */
-    val Danger = Color(0xFFFF6B6B)
-    val Heart = Color(0xFFFF5C8A)
-    val Dislike = Color(0xFFFF9F43)
+    val Danger = Color(0xFFDD8583)
+    val Heart = Color(0xFFE99A98)
+    val Dislike = Color(0xFFE0BB66)
     /** Рекорды — золотые, отдельно от оценки подхода. */
-    val Record = Color(0xFFE5B94E)
+    val Record = Color(0xFFE0BB66)
     /** Выполненное: серый текст и фон карточки. */
     val Done = Color(0xFF6B7078)
-    val DoneCard = Color(0xFF16171A)
+    val DoneCard = Color(0xCC16171A)
     val DoneLine = Color(0xFF26282C)
-    val NextBg = Color(0xFF23281A)
     val NextLine = Color(0xFF5E7A1F)
     val Thumb = Color(0xFFF2F2F0)
 }
@@ -120,10 +130,10 @@ object C {
 /** Оттенок блока: заголовок, фон карточек, линии. */
 data class Tint(val tint: Color, val card: Color, val line: Color)
 
-private val Warm = Tint(Color(0xFF93CFA0), Color(0xFF172019), Color(0xFF28392B))
-private val Cool = Tint(Color(0xFFE6AF80), Color(0xFF211A15), Color(0xFF3A2C20))
+private val Warm = Tint(Color(0xFF9CC7A6), Color(0xFF172019), Color(0xFF28392B))
+private val Cool = Tint(Color(0xFFD6AD88), Color(0xFF211A15), Color(0xFF3A2C20))
 private val Circuits = listOf(
-    Tint(Color(0xFF93B6E6), Color(0xFF161C25), Color(0xFF253347)),
+    Tint(Color(0xFF9AB5DA), Color(0xFF161B23), Color(0xFF253347)),
     Tint(Color(0xFFB8A6E0), Color(0xFF1C1825), Color(0xFF332A44)),
     Tint(Color(0xFF86C9C3), Color(0xFF152022), Color(0xFF22393B)),
 )
@@ -152,11 +162,17 @@ fun Rating.onColor() = when (this) {
     Rating.HARD -> Color(0xFF2E0B0B)
 }
 
-/** Невыбранная кнопка оценки: тёмный фон с оттенком её цвета. */
+/** Невыбранная кнопка оценки: приглушённый материал её цвета и светлый значок. */
 fun Rating.dim() = when (this) {
-    Rating.EASY -> Color(0xFF16202B)
-    Rating.NORMAL -> Color(0xFF17261C)
-    Rating.HARD -> Color(0xFF2C1A1A)
+    Rating.EASY -> Color(0xFF263A50)
+    Rating.NORMAL -> Color(0xFF264233)
+    Rating.HARD -> Color(0xFF4A2C2E)
+}
+
+fun Rating.light() = when (this) {
+    Rating.EASY -> Color(0xFF93BBE4)
+    Rating.NORMAL -> Color(0xFF93CFA6)
+    Rating.HARD -> Color(0xFFE99A98)
 }
 
 /** Пиктограмма кнопки оценки: ↑ — можно больше, ✓ — в самый раз, ✕ — через силу. */
@@ -188,7 +204,8 @@ object T {
     val strong = ts(weight = FontWeight.SemiBold)
     val kicker = ts(13.sp, C.Muted, FontWeight.Medium)
     val h1 = ts(28.sp, weight = FontWeight.Bold)
-    val sec = ts(13.sp, C.Muted, FontWeight.SemiBold)
+    val sec = ts(17.sp, weight = FontWeight.SemiBold)
+    val label = ts(13.sp, C.Muted, FontWeight.SemiBold)
     val meta = ts(13.sp, C.Muted)
     val small = ts(12.sp, C.Muted)
 }
@@ -276,24 +293,23 @@ enum class Kind { Primary, Ghost, Chip, ChipOn }
 
 @Composable
 fun Btn(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, kind: Kind = Kind.Primary, big: Boolean = false, enabled: Boolean = true) {
-    val (bg, fg) = when (kind) {
-        Kind.Primary, Kind.ChipOn -> C.Lime to C.OnLime
-        Kind.Ghost, Kind.Chip -> C.Field to C.Text
-    }
+    val accent = enabled && (kind == Kind.Primary || kind == Kind.ChipOn)
     val chip = kind == Kind.Chip || kind == Kind.ChipOn
-    val shape = RoundedCornerShape(if (big) 16.dp else if (chip) 10.dp else 14.dp)
     Box(
-        modifier.alpha(if (enabled) 1f else 0.4f).clip(shape).background(bg)
-            .then(if (enabled) Modifier.tap(onClick) else Modifier)
+        modifier.tactile(if (accent) C.Lime else C.Key, enabled = enabled, onClick = onClick)
             .padding(
                 horizontal = if (chip) 12.dp else 18.dp,
-                vertical = if (big) 20.dp else if (chip) 8.dp else 14.dp,
+                vertical = if (big) 16.dp else if (chip) 8.dp else 14.dp,
             ),
         contentAlignment = Alignment.Center,
     ) {
         Txt(
             label,
-            ts(if (big) 17.sp else if (chip) 14.sp else 15.sp, fg, if (kind == Kind.Ghost || chip) FontWeight.SemiBold else FontWeight.Bold),
+            ts(
+                if (big) 17.sp else if (chip) 14.sp else 15.sp,
+                if (!enabled) C.Muted else if (accent) C.OnLime else C.Text,
+                if (kind == Kind.Ghost || chip) FontWeight.SemiBold else FontWeight.Bold,
+            ),
             align = TextAlign.Center,
         )
     }
@@ -313,9 +329,9 @@ fun LateTag(text: String) = Tag(text, Color(0xFF3A2616), Color(0xFFFFB27D))
 @Composable
 fun Surface(
     modifier: Modifier = Modifier,
-    bg: Color = C.Card,
+    bg: Color = C.Panel,
     border: Color? = null,
-    radius: Dp = 14.dp,
+    radius: Dp = 18.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(radius)
@@ -356,7 +372,11 @@ fun BackLink(label: String, onClick: () -> Unit) {
 }
 
 @Composable
-fun Section(title: String) = Txt(title.uppercase(), T.sec, Modifier.padding(top = 22.dp, bottom = 10.dp))
+fun Section(title: String) = Txt(title, T.sec, Modifier.padding(top = 26.dp, bottom = 8.dp))
+
+/** Подпись группы карточек в списке: «Сегодня», «Декабрь 2026». */
+@Composable
+fun GroupLabel(title: String) = Txt(title, T.label, Modifier.padding(top = 22.dp, bottom = 8.dp))
 
 @Composable
 fun IconBtn(icon: Icon, onClick: () -> Unit, size: Dp = 44.dp, color: Color = C.Soft, fill: Boolean = false, iconSize: Dp = 22.dp, label: String? = null) {
@@ -400,7 +420,7 @@ fun NumField(
     placeholder: String = "",
     style: TextStyle = ts(16.sp, weight = FontWeight.SemiBold),
     align: TextAlign = TextAlign.Center,
-    bg: Color = C.Field,
+    bg: Color = C.Well,
     /** Единица мелко под числом: «кг», «повт» — колонка понятна без шапки. */
     unit: String? = null,
 ) {
@@ -437,7 +457,7 @@ fun TimeField(
     onSeconds: (Int?) -> Unit,
     modifier: Modifier = Modifier,
     style: TextStyle = ts(16.sp, weight = FontWeight.SemiBold),
-    bg: Color = C.Field,
+    bg: Color = C.Well,
     unit: String? = null,
 ) {
     var digits by remember(id) { mutableStateOf(seconds?.let(TimeInput::digitsOf).orEmpty()) }
@@ -472,7 +492,7 @@ fun TimeField(
 @Composable
 private fun FieldBox(empty: Boolean, placeholder: String, style: TextStyle, align: TextAlign, bg: Color, unit: String?, inner: @Composable () -> Unit) {
     Box(
-        Modifier.clip(RoundedCornerShape(10.dp)).background(bg).border(1.dp, C.Border, RoundedCornerShape(10.dp)).padding(horizontal = 6.dp),
+        Modifier.recessed(bg).padding(horizontal = if (align == TextAlign.Center) 3.dp else 8.dp),
         contentAlignment = if (align == TextAlign.Center) Alignment.Center else Alignment.CenterStart,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -511,8 +531,7 @@ fun TextArea(value: String, onChange: (String) -> Unit, placeholder: String, mod
         modifier = modifier.fillMaxWidth(),
         decorationBox = { inner ->
             Box(
-                Modifier.fillMaxWidth().heightIn(min = minHeight).clip(RoundedCornerShape(12.dp)).background(C.Field)
-                    .border(1.dp, C.Border, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
+                Modifier.fillMaxWidth().heightIn(min = minHeight).recessed().padding(horizontal = 14.dp, vertical = 12.dp),
                 contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
             ) {
                 if (value.isEmpty()) Txt(placeholder, T.body.copy(color = C.Faint))

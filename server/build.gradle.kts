@@ -18,6 +18,8 @@ dependencies {
     implementation(libs.quarkus.flyway)
     implementation(libs.flyway.postgresql)
     implementation(libs.quarkus.smallrye.openapi)
+    implementation("io.quarkus:quarkus-security")
+    implementation("io.quarkus:quarkus-micrometer-registry-prometheus")
     implementation(libs.quarkus.smallrye.health)
 
     testImplementation(libs.quarkus.junit)

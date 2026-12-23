@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Макет: итог тренировки и замеры</title>
+<meta name="claude:search" content="Интерактивный макет двух экранов мобильного журнала тренировок: итог тренировки с рисунком подходов и карточкой рекордов в металле, замеры со схемой тела, гранёной розой нагрузки, часами, весом, обхватами и фото. Тёмный фон с мелким зерном.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:dark;--ink:#f1f2f4;--mut:#a6abb3;--off:#3a3f46;--lime:#c3e071;--E:#7ea9d6;--N:#7dbd92;--H:#dd8583;--gold:#e0bb66}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#1b1d21;color:var(--ink);font:16px/1.4 Roboto,system-ui,sans-serif}
+main{padding:32px 16px 56px;max-width:1240px;margin:auto}
+h1{font-size:32px;line-height:1.1;margin:0 0 10px}
+main>p{color:var(--mut);max-width:66ch;margin:0 0 28px}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,328px),1fr));gap:40px 28px;align-items:start}
+figure{margin:0 auto 32px;width:100%;max-width:375px}
+figcaption{padding:0 4px 14px;color:var(--mut);font-size:15px}figcaption b{color:var(--ink);display:block;font-size:17px}
+.p{border-radius:30px;overflow:hidden;padding:24px 16px;background:var(--grain,none),radial-gradient(120% 420px at 15% 0,var(--g1),transparent),radial-gradient(110% 380px at 100% 100%,var(--g2),transparent),#0f1012}
+.m{color:var(--mut);font-size:13px}.big{font-size:28px;font-weight:700;line-height:1.2}
+h2{font-size:17px;font-weight:600;margin:26px 0 8px}
+.r{display:flex;align-items:center;gap:8px}.f{flex:1}
+.c{background:#1b1e23e6;border-radius:18px;padding:14px;margin-bottom:8px}
+.pr{display:flex;align-items:flex-end;gap:2px}.pr i{flex:1;background:var(--off);border-radius:2px}.pr .E{background:var(--E)}.pr .N{background:var(--N)}.pr .H{background:var(--H)}.pr .s{flex:0 0 4px;background:none}.pr .R{border-top:5px solid var(--gold)}
+.rec{--a:#f4f6f8;--z:#8b939d;--cap:#dfe4ea;position:relative;overflow:hidden;border:1px solid transparent;border-radius:18px;padding:4px 14px;background:linear-gradient(112deg,transparent 14%,#ffffff12 21%,#ffffff05 25%,transparent 26%,transparent 62%,#ffffff0b 70%,transparent 71%) padding-box,linear-gradient(160deg,#1d2024,#08090a 55%,#141619) padding-box,linear-gradient(125deg,#f4f6f8,#5c636c 22%,#2e3238 45%,#aab1ba 70%,#4a5058) border-box;box-shadow:0 6px 18px #0007}
+.gold .rec{--a:#fff0c9;--z:#b98f45;background:linear-gradient(112deg,transparent 14%,#fff3d01c 21%,#fff3d008 25%,transparent 26%,transparent 62%,#ffffff12 70%,transparent 71%) padding-box,linear-gradient(160deg,#3a3121,#17130c 55%,#29231a) padding-box,linear-gradient(125deg,#f4f6f8,#8b939d 22%,#6d5527 45%,#f0d596 68%,#9aa1aa) border-box}
+.rec::after{content:"";position:absolute;inset:0;background:linear-gradient(112deg,transparent 42%,#ffffff2b 50%,transparent 58%);transform:translateX(-100%);animation:gl 1.6s .5s ease-out 1}@keyframes gl{to{transform:translateX(100%)}}
+.mt{background:linear-gradient(175deg,var(--a) 25%,var(--z) 85%);-webkit-background-clip:text;background-clip:text;color:transparent}.rec b.mt{font-size:19px;white-space:nowrap}h2.mt{width:max-content;--a:#fff;--z:#9aa2ac}.gold h2.mt{--a:#fff0c9;--z:#c39b50}.pr .R{border-top:5px solid #eef1f4!important}.gold .pr .R{border-top-color:#edcd87!important}
+.sw{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:28px}
+.tot{display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;margin-top:14px}.tot b{display:block;font-size:22px;line-height:1.15;white-space:nowrap}
+button{--b:#2c3036;font:600 15px Roboto,sans-serif;color:var(--ink);min-height:46px;padding:0 12px;cursor:pointer;border:1px solid color-mix(in srgb,var(--b),#fff 16%);border-bottom-color:color-mix(in srgb,var(--b),#000 18%);background:linear-gradient(color-mix(in srgb,var(--b),#fff 5%),color-mix(in srgb,var(--b),#000 9%));box-shadow:inset 0 1px #ffffff0d,0 1px 2px #0006;border-radius:8px;transition:transform .08s,box-shadow .08s}
+button:active{transform:translateY(1px);box-shadow:inset 0 1px 3px #0006}
+button:focus-visible,input:focus-visible,textarea:focus-visible,path:focus-visible{outline:3px solid #fff;outline-offset:1px}
+button.go,.seg [aria-pressed=true],.sw [aria-pressed=true]{--b:var(--lime);color:#111}button:disabled{color:var(--mut);cursor:default}
+.w{width:100%}.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-4px}
+input,textarea{font:600 18px Roboto,sans-serif;color:var(--ink);background:#0f1216;border:0;border-radius:8px;box-shadow:inset 0 1px 3px #000a,inset 0 0 0 1px #ffffff14;height:46px;width:100%;text-align:center}
+textarea{font:16px/1.4 Roboto,sans-serif;text-align:left;height:84px;padding:10px 12px;resize:vertical;display:block}::placeholder{color:#8d939c;opacity:1}
+.x{padding:9px 0}.x+.x{border-top:1px solid #ffffff12}.x .th{width:40px;height:40px;border-radius:7px;background:#e9e9e6;flex:none}.x .nm{font-weight:600;font-size:15px;line-height:1.25}.x .pr{width:22px;height:14px;flex:none}
+.x button{width:44px;min-height:44px;padding:0;color:var(--mut)}.x [data-h][aria-pressed=true]{--b:#4a2c2e;color:#e99a98}.x [data-h][aria-pressed=true] svg{fill:currentColor}.x [data-d][aria-pressed=true]{--b:#4a4028;color:var(--gold)}
+.seg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:14px 0 12px}.seg button{padding:0;font-size:14px}
+.hr{display:flex;align-items:flex-end;gap:3px;height:84px;margin-top:18px;border-bottom:1px solid #ffffff1f}.hr i{flex:1;border-radius:2px 2px 0 0;background:#8ea653}.hr i.z{height:3px;background:var(--off)}.hr i.l{background:var(--lime)}
+.ax{display:flex;justify-content:space-between;margin-top:4px}
+.bd{display:grid;grid-template-columns:1fr 1fr;text-align:center}.bd svg{width:82%;display:block;margin:auto}.bd [data-m]{cursor:pointer;stroke:#14171a;stroke-width:.7}.bd [data-m].on{stroke:#fff;stroke-width:1.3}
+.lg{min-height:24px;justify-content:center;margin:10px 0 2px}.lg i{width:18px;height:8px;border-radius:2px}
+.rz{width:100%;display:block}.rz [data-g]{cursor:pointer}.rz text{text-anchor:middle;fill:var(--mut);font-size:13px}.rz .v{fill:var(--ink);font-size:15px;font-weight:700}.rz .on text{fill:var(--lime)}.rz [data-g]:focus-visible{outline:2px solid #fff;outline-offset:2px;border-radius:6px}
+.lm+.lm{border-top:1px solid #ffffff12}.lm{display:grid;grid-template-columns:1fr 62px 84px;gap:10px;align-items:center;padding:9px 0}.lm b{font-weight:600}.sp{width:62px;height:26px;overflow:visible}
+.ph{position:relative;aspect-ratio:3/4;border-radius:10px;overflow:hidden}.ph svg{width:100%;height:100%;display:block;filter:saturate(.72)}.ph::after{content:"";position:absolute;inset:0;background:radial-gradient(75% 68% at 50% 44%,transparent 45%,#080a0cc7 115%);box-shadow:inset 0 0 26px #0006}.ph span{position:absolute;z-index:1;left:10px;bottom:8px;color:#e6e8eb}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style></head><body><main>
+<h1>Итог тренировки и замеры</h1>
+<p>Те же кнопки, фон и цвета, что в принятом макете. Экраны показаны целиком, в телефоне они прокручиваются. Данные тестовые, картинки и фото заменены заглушками.</p>
+<div class="sw" role="group" aria-label="Цвет рекордов"><button data-c="" aria-pressed="true">Рекорды: чёрный с серебром</button><button data-c="gold" aria-pressed="false">Золото с серебром</button></div>
+<div class="g">
+<div><figure><figcaption><b>Окончание тренировки</b>Сначала результат, потом записи для тренера. Светлая шапка у столбика отмечает рекордный подход.</figcaption>
+<div class="p" id="fin" style="--g1:#33331f;--g2:#1f3044"></div></figure></div>
+<div><figure><figcaption><b>Замеры, первая половина: нагрузка</b>Переключите период или коснитесь мышцы на схеме, части тела на розе.</figcaption>
+<div class="p" id="ms" style="--g1:#1c3233;--g2:#1a2433"></div></figure></div>
+<div><figure><figcaption><b>Замеры, вторая половина: тело</b>График и поле для нового значения стоят в одной строке, отдельная форма внизу не нужна. Касание точки и строки по-прежнему открывает подробности, в макете это не показано. Фото здесь рисованные.</figcaption>
+<div class="p" id="bo" style="--g1:#1a2433;--g2:#2a2433"></div></figure></div>
+</div></main><script>{
+const $=(q,e=document)=>e.querySelector(q),$$=(q,e=document)=>[...e.querySelectorAll(q)],ru=n=>String(Math.round(n*10)/10).replace('.',','),th=n=>String(n).replace(/\B(?=(\d{3})+$)/g,' ');
+const I={h:'M12 20S4 15 4 9a4 4 0 0 1 8-1.5A4 4 0 0 1 20 9c0 6-8 11-8 11z',d:'M17 14V3M7 14h4l-1 5a2 2 0 0 0 3 1l4-6h3V3H8a2 2 0 0 0-2 1.500L4 12a2 2 0 0 0 2 2z',c:'M4 8h3l2-3h6l2 3h3v11H4zM12 10a3 3 0 1 0 0 6 3 3 0 0 0 0-6',g:'M4 4h16v16H4zM4 16l5-5 4 4 3-3 4 4M15 8h.01',k:'M12 4v8m-5-5-3 3 8 8 8-8-3-3'},ico=k=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${I[k]}"/></svg>`;
+const prn=g=>g.split('|').map(x=>x.split(' ').map(b=>`<i class="${b.replace(/\d/g,'').split('').join(' ')}" style="height:${parseInt(b)}%"></i>`).join('')).join('<i class="s"></i>');
+const photo=`<div class="two"><button>${ico('c')} Камера</button><button>${ico('g')} Из галереи</button></div>`;
+const ex=[['Скакалка','2:00','100N'],['Жим гантелей лёжа','3 × 12 · 15,5 кг','100N 100NR 100H',1],['Тяга гантели в наклоне','3 × 12 · 15,5 кг','100E 100N 100N'],['Гоблет-присед','3 × 12 · 16,5 кг','100N 100NR 100H',1],['Отжимания узкие','15, 15, 12 повт','100N 100N 80H'],['Планка с поворотом','45 с','90N']];
+$('#fin').innerHTML=`<div class="r" style="align-items:flex-start"><div class="f"><div class="m">Тренировка завершена</div><div style="font-size:23px;font-weight:700;line-height:1.2">Верх и ноги: круг × 3</div><div class="m" style="margin-top:4px">Вт, 22 дек · 18:04–18:42</div></div><button class="go">Готово</button></div>
+<div class="pr" style="height:92px;margin-top:20px" role="img" aria-label="14 подходов, два рекордных">${prn(ex.map(e=>e[2]).join('|'))}</div>
+<div class="tot"><div><b>38 мин</b><span class="m">время</span></div><div><b>14 из 14</b><span class="m">подходы</span></div><div><b>1 710 кг</b><span class="m">объём</span></div></div>
+<h2 class="mt">Три рекорда</h2><div class="rec">${[['Объём','1 710 кг','1 518 кг · 19 дек'],['Жим гантелей лёжа','15,5 × 12','15 × 12 · 19 дек'],['Гоблет-присед','16,5 × 12','16 × 12 · 19 дек']].map(([n,a,b])=>`<div class="x r"><div class="f"><div class="nm">${n}</div><div class="m">было ${b}</div></div><b class="mt">${a}</b></div>`).join('')}</div>
+<h2>Упражнения</h2><div class="c" style="padding:4px 12px">${ex.map(([n,v,g],i)=>`<div class="x r"><div class="th"></div><div class="f"><div class="nm">${n}</div><div class="r" style="gap:6px;margin-top:2px"><div class="pr">${prn(g.replace(/R/g,''))}</div><span class="m">${v}</span></div></div><button data-d aria-pressed="false" aria-label="Не нравится: ${n}">${ico('d')}</button><button data-h aria-pressed="${i==1}" aria-label="Нравится: ${n}">${ico('h')}</button></div>`).join('')}</div>
+<h2>Комментарий для агента</h2><textarea aria-label="Комментарий для агента" placeholder="Как прошло, что болело, что поменять"></textarea>
+<h2>Вес после тренировки</h2><div class="r"><div class="f"><input inputmode="decimal" aria-label="Вес, кг" placeholder="79,9"></div><button class="f" data-s disabled>Записать</button></div>
+<h2>Складки и фото</h2><button class="w" style="margin-bottom:8px">${ico('k')} Замерить складки</button>${photo}
+<button class="go w" style="margin-top:28px;min-height:54px;font-size:17px">Готово</button><button class="w" style="margin-top:10px">Все замеры и прогресс</button>`;
+const mon=Array(30).fill(0);[1,4,8,12,15,19,22,25,28].forEach((d,i)=>mon[d]=[36,28,41,35,27,38,36,45,38][i]);
+const P={'Неделя':[mon.slice(23),2,26,3228,.22,['17 дек','23 дек']],'Месяц':[mon,9,108,11400,1,['24 ноя','23 дек']],'3 мес':[[62,70,74,96,68,104,99,72,110,64,106,101,83],28,341,34900,3.1,['28 сен','23 дек']],'Год':[[210,240,265,190,284,305,120,250,310,324,340,324],96,1150,112300,10.4,['янв','дек']]};
+const hm=m=>m<60?m+' мин':`${Math.floor(m/60)} ч ${m%60} мин`;
+const M={CHEST:['Грудь',40.5],SHOULDERS:['Плечи',27],TRAPS:['Трапеции',13.5,'вся спина 27'],UPPER_BACK:['Широчайшие',27,'вся спина 27'],LOWER_BACK:['Поясница',0,'вся спина 27'],BICEPS:['Бицепс',13.5,'все руки 54'],TRICEPS:['Трицепс',40.5,'все руки 54'],FOREARMS:['Предплечья',4.5,'все руки 54'],ABS:['Пресс',0],OBLIQUES:['Косые',4.5],QUADS:['Квадрицепс',27,'все ноги 27'],ADDUCTORS:['Приводящие',4.5,'все ноги 27'],HAMSTRINGS:['Бицепс бедра',13.5,'все ноги 27'],CALVES:['Икры',4.5,'все ноги 27'],GLUTES:['Ягодицы',13.5]};
+const S=[[0,[79,120,176]],[.4,[104,164,124]],[.72,[207,174,98]],[1,[211,117,113]]];
+const col=t=>{if(t<=0)return'#363a41';let i=0;while(i<2&&t>S[i+1][0])i++;const[a,x]=S[i],[b,y]=S[i+1],k=(t-a)/(b-a);return`rgb(${x.map((v,j)=>Math.round(v+(y[j]-v)*k))})`};
+const sil='45.5 28 36 31 28 34 31 46 34 52 36.5 66 37 80 35 90 33 96 34 100 40 104 50 108 60 104 66 100 67 96 65 90 63 80 63.5 66 66 52 69 46 72 34 64 31 54.5 28;28 34 23 39 22 48 20.5 60 19.5 72 17.5 84 16.5 96 22.5 96 25 84 27.5 72 30.5 60 32 48 31 40;33 94 31.5 112 33 135 35 149 34 163 36.5 183 38 188 43.5 188 44 178 45.5 160 46.5 148 48.5 128 50 107 42 100'.split(';');
+const D='SHOULDERS 34.5 33.5 29 34 24 39 23 47 26 50.5 30 46 33.5 39;FOREARMS 20 73 27 73 25 81 22 95 18 95 18.3 84;';
+const F=D+'CHEST 49 36 49 52 42 55 35 52 33 45 36 37;BICEPS 24 53 29 52.5 30 58 28.5 68 25 70.5 22 64;OBLIQUES 36.5 57 42 59 42.5 86 39.5 92 37 84 37 68;ABS 43.5 56 49 56 49 64.5 43.5 64.5;ABS 43.5 66 49 66 49 74 43.5 74;ABS 43.5 75.5 49 75.5 49 83.5 43.5 83.5;ABS 43.5 85 49 85 49 97 45 93;QUADS 34 98 41 101 45 112 46 140 42 147 37 146 33.5 128 32.5 110;ADDUCTORS 45.8 104 49 108.5 48.6 118 46.6 128 46.2 113;CALVES 35.5 153 40 152 43.5 158 43 175 40.5 184 37.5 183 35.5 168';
+const B=D+'TRAPS 50 21 55 27 64 32.5 58 38 53 52 50 62 47 52 42 38 36 32.5 45 27;UPPER_BACK 33 46 38 41.5 44 46.5 47.2 57 46 68 42 80 38.5 86 37.6 74 35.8 58;LOWER_BACK 48.8 64 48.8 95 44 95 42.5 86 45.5 72;TRICEPS 23 52 27 51.5 30 53 30 62 28 70 23.5 70 21.5 60;GLUTES 34 97 42 95.5 48.8 99 48.8 111 44 115 36 113 33 105;HAMSTRINGS 33.5 117 40 115.5 48 117 47 137 44 146 38 146 34 132;CALVES 35.5 152 41 150.5 44.6 156 44 168 41.5 180 38 180 35 166';
+const pth=(s,a)=>`<path ${a} d="M${s}z"/><path ${a.replace(/ (tabindex|role|aria-label)="[^"]*"/g,'')} transform="matrix(-1 0 0 1 100 0)" d="M${s}z"/>`;
+const body=(s,t)=>`<div><svg viewBox="8 0 84 198"><g fill="#262a30"><circle cx="50" cy="13" r="9"/><path d="M45 20h10v12H45z"/><circle cx="19.500" cy="101" r="4"/><circle cx="80.500" cy="101" r="4"/><ellipse cx="40.500" cy="191" rx="5" ry="3"/><ellipse cx="59.500" cy="191" rx="5" ry="3"/>${sil.map(x=>pth(x,'')).join('')}</g>${s.split(';').map(x=>{const[r,...c]=x.split(' ');return pth(c.join(' '),`data-m="${r}" tabindex="0" role="button" aria-label="${M[r][0]}" fill="${col(M[r][1]/40.5)}"`)}).join('')}</svg><div class="m">${t}</div></div>`;
+const parts=[['Плечи',27,'SHOULDERS'],['Грудь',40.5,'CHEST'],['Руки',54,'TRICEPS BICEPS FOREARMS'],['Кор',4.5,'OBLIQUES ABS LOWER_BACK'],['Ноги',27,'QUADS HAMSTRINGS CALVES ADDUCTORS'],['Ягодицы',13.5,'GLUTES'],['Спина',27,'UPPER_BACK TRAPS']];
+const at=(i,k,R=104)=>{const a=-Math.PI/2+2*Math.PI*(i%7)/7;return[172+R*k*Math.cos(a),150+R*k*Math.sin(a)].map(v=>v.toFixed(1))},poly=f=>parts.map((_,i)=>at(i,f(i))).join(' ');
+const rose=k=>{const v=parts.map(p=>p[1]/54);return`<svg class="rz" viewBox="0 0 344 296"><defs><radialGradient id="rg" gradientUnits="userSpaceOnUse" cx="172" cy="150" r="104"><stop stop-color="#53642f"/><stop offset="1" stop-color="#b3cf67"/></radialGradient></defs>
+<polygon points="${poly(()=>1)}" fill="#22262b"/><polygon points="${poly(()=>2/3)}" fill="#1d2025"/><polygon points="${poly(()=>1/3)}" fill="#181b1f"/>${parts.map((_,i)=>`<path d="M172 150L${at(i,1)}" stroke="#343940"/>`).join('')}
+${parts.map((_,i)=>{const j=(i+1)%7,q=[['172,150',at(i,v[i]),at(i,v[i]).map((x,n)=>((+x+ +at(j,v[j])[n])/2).toFixed(1))],['172,150',at(i,v[i]).map((x,n)=>((+x+ +at(j,v[j])[n])/2).toFixed(1)),at(j,v[j])]];return q.map((t,n)=>`<polygon points="${t.join(' ')}" fill="url(#rg)"/><polygon points="${t.join(' ')}" fill="${n?'#000':'#fff'}" opacity="${n?.2+.05*(i%3):.03+.04*((i+1)%3)}"/>`).join('')}).join('')}
+<polygon points="${poly(i=>v[i])}" fill="none" stroke="#d3e69a" stroke-width="1.500" stroke-linejoin="round"/>
+${parts.map(([n,x],i)=>{const[a,b]=at(i,1,132).map(Number),[c,d]=at(i,v[i]);return`<g data-g="${i}" class="${i==rs?'on':''}" tabindex="0" role="button" aria-label="${n}, ${ru(x*k)} подходов"><rect x="${a-36}" y="${b-22}" width="72" height="44" fill="transparent"/><path d="M${c} ${d-5}l5 5-5 5-5-5z" fill="${col(v[i])}" stroke="#14171a" stroke-width="1.500"/><text x="${a}" y="${b-4}">${n}</text><text class="v" x="${a}" y="${+b+13}">${ru(x*k)}</text></g>`}).join('')}</svg>
+<div class="m" style="text-align:center;min-height:19px">${rs==null?'Цвет вершины — как на схеме тела':parts[rs][2].split(' ').map(m=>M[m][0]+' '+ru(M[m][1]*k)).join(' · ')}</div>`};
+let per='Месяц',sel=null,rs=null;
+const legend=()=>sel?`<i style="background:${col(M[sel][1]/40.5)}"></i><b style="font-weight:600">${M[sel][0]}</b><span class="m">${M[sel][1]?ru(M[sel][1]*P[per][4])+' подх.':'не было'}${M[sel][2]?' · '+M[sel][2].replace(/[\d.]+$/,n=>ru(n*P[per][4])):''}</span>`:`<i style="background:#363a41"></i><span class="m">нет</span><span class="m" style="margin-left:8px">мало</span>${[.05,.3,.55,.8,1].map(t=>`<i style="background:${col(t)}"></i>`).join('')}<span class="m">много</span>`;
+const mark=()=>{$('.lg').innerHTML=legend();$$('[data-m]').forEach(e=>e.classList.toggle('on',e.dataset.m==sel))};
+const ms=()=>{const[b,w,s,v,k,ax]=P[per],mx=Math.max(...b),sum=b.reduce((a,x)=>a+x);let li=b.length-1;while(!b[li])li--;
+$('#ms').innerHTML=`<div class="m">Тело и прогресс</div><div class="big">Замеры</div><div class="seg">${Object.keys(P).map(p=>`<button data-p="${p}" aria-pressed="${p==per}">${p}</button>`).join('')}</div>
+<div class="c" style="padding:16px"><div style="font-size:23px;font-weight:700;line-height:1.2">${hm(sum)}</div><div class="m" style="font-size:14px;margin-top:2px">${w} ${w<5?'тренировки':'тренировок'} · ${th(s)} ${s%10==1&&s%100!=11?'подход':'подходов'}</div>
+<div class="hr" role="img" aria-label="Часы тренировок">${b.map((x,i)=>`<i class="${x?i==li?'l':'':'z'}" ${x?`style="height:${x/mx*100}%"`:''}></i>`).join('')}</div><div class="ax m"><span>${ax[0]}</span><span>${per=='Год'?'по месяцам':per=='3 мес'?'по неделям':'по дням'}</span><span>${ax[1]}</span></div>
+<div style="margin-top:12px"><b>${th(v)} кг</b> <span class="m">объём</span></div></div>
+<h2>Нагрузка по мышцам</h2><div class="c"><div class="bd">${body(F,'Спереди')}${body(B,'Сзади')}</div><div class="lg r"></div></div><div class="m">Основная мышца — 1 подход, вспомогательная — 0,5.</div>
+<h2>По частям тела</h2><div class="c" id="rose">${rose(k)}</div><div class="m">Подход засчитан части тела один раз, сколько бы её мышц ни работало.</div>`;mark()};
+ms();
+const W=[81.2,80.9,81.4,80.6,80.8,80.1,80.4,79.9],T=[W[0]];W.slice(1).forEach(x=>T.push(T.at(-1)+.3*(x-T.at(-1))));
+const X=i=>34+i*39,Y=v=>14+(81.5-v)/1.7*104,spark=a=>{const l=Math.min(...a),h=Math.max(...a),q=a.map((v,i)=>[i*58/(a.length-1)+2,22-(v-l)/(h-l||1)*18]);return`<svg class="sp" viewBox="0 0 62 26" aria-hidden="true"><polyline points="${q.join(' ')}" fill="none" stroke="#8d97a3" stroke-width="2" stroke-linejoin="round"/><circle cx="${q.at(-1)[0]}" cy="${q.at(-1)[1]}" r="3" fill="var(--lime)"/></svg>`};
+$('#bo').innerHTML=`<h2 style="margin-top:0">Вес</h2><div class="c"><div class="r" style="align-items:baseline"><b style="font-size:23px">79,9 кг</b><span class="m">сглаженный ${ru(T.at(-1))} · ${ru(T.at(-1)-T[0]).replace('-','−')} за месяц</span></div>
+<svg viewBox="0 0 320 140" style="width:100%;display:block;margin-top:8px" role="img" aria-label="Вес за месяц, сглаженная линия идёт вниз">${[81.4,80.6,79.9].map(v=>`<path d="M34 ${Y(v)}H316" stroke="#ffffff14"/><text x="0" y="${Y(v)+4}" fill="#a6abb3" font-size="13">${ru(v)}</text>`).join('')}<polyline points="${T.map((v,i)=>X(i)+','+Y(v)).join(' ')}" fill="none" stroke="var(--lime)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>${W.map((v,i)=>`<circle cx="${X(i)}" cy="${Y(v)}" r="4" fill="${i%3?'#8d97a3':'#1b1e23'}" stroke="#8d97a3" stroke-width="1.500"/>`).join('')}<text x="34" y="138" fill="#a6abb3" font-size="13">1 дек</text><text x="307" y="138" text-anchor="end" fill="#a6abb3" font-size="13">22 дек</text></svg>
+<div class="m">● после тренировки, ○ отдельно, линия — сглаженный вес</div></div>
+<h2>Тело</h2><div class="c" style="padding:4px 14px 14px">${[['Вес','79,9 кг','−1,3 за месяц',W,'79,9'],['Талия','85 см','−1 за месяц',[86,85.5,85],'85'],['Грудь','103 см','+1 за месяц',[102,102.5,103],'103'],['Бицепс','35,5 см','+0,5 за месяц',[35,35.2,35.5],'35,5']].map(([n,v,d,a,p])=>`<div class="lm"><div><b>${n} ${v}</b><div class="m">${d}</div></div>${n=='Вес'?'<span></span>':spark(a)}<input inputmode="decimal" aria-label="${n}, новое значение" placeholder="${p}"></div>`).join('')}<button class="w" data-s disabled style="margin-top:6px">Записать</button>
+<div class="lm" style="margin-top:12px;border-top:1px solid #ffffff12"><div><b>Жир 17,2 %</b><div class="m">−0,6 п.п.</div></div>${spark([17.8,17.5,17.2])}<button style="padding:0">Складки</button></div></div>
+<div class="r" style="padding:4px 14px"><div class="f"><b style="font-weight:600">Рост</b><div class="m">В профиле, его видит агент</div></div><div style="width:84px"><input inputmode="decimal" aria-label="Рост, см" value="180"></div><button data-s disabled>Записать</button></div>
+<h2>Фото прогресса</h2><div class="two" style="margin-bottom:8px">${['1 дек','22 дек'].map((t,i)=>`<div class="ph m"><svg viewBox="0 0 90 120" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path fill="${i?'#7d9aa8':'#a88f73'}" d="M0 0h90v120H0z"/><path fill="${i?'#a9c0c4':'#d6bd94'}" d="M8 8h26v44H8z"/><path fill="${i?'#5b6f63':'#80573c'}" d="M0 92h90v28H0z"/><g transform="translate(5 8) scale(.8)" fill="#c98f6c"><circle cx="50" cy="13" r="9"/><path d="M45 20h10v12H45z"/>${sil.map(x=>pth(x,'')).join('')}<path fill="${i?'#33507e':'#8a3b3b'}" d="M35 88h30l4 44H52l-2-22-2 22H31z"/></g></svg><span>${t}</span></div>`).join('')}</div><button class="w" style="margin-bottom:8px">Сравнить фото</button>${photo}
+<h2>Раньше</h2>${[['22 дек','79,9 кг · талия 85 см'],['19 дек','80,4 кг'],['16 дек','80,1 кг']].map(([d,t])=>`<div class="c r" style="padding:12px 14px"><span class="m" style="width:52px">${d}</span><span class="f">${t}</span></div>`).join('')}`;
+const cv=document.createElement('canvas');cv.width=cv.height=128;const cx=cv.getContext('2d'),im=cx.createImageData(128,128);for(let i=0;i<im.data.length;i+=4){im.data[i]=im.data[i+1]=im.data[i+2]=Math.random()<.5?0:255;im.data[i+3]=Math.random()*7}cx.putImageData(im,0,0);document.documentElement.style.setProperty('--grain',`url(${cv.toDataURL()})`);
+document.oninput=e=>{if(e.target.tagName!='INPUT')return;const box=e.target.closest('.c')||e.target.closest('.r'),b=$('[data-s]',box);if(b){b.disabled=!$$('input',box).some(i=>i.value.trim());b.className=(b.className.replace(/ ?go/,''))+(b.disabled?'':' go');b.textContent='Записать'}};
+const pick=(t,key)=>{const g=t.dataset.g;if(g){rs=rs==g?null:+g;$('#rose').innerHTML=rose(P[per][4]);if(key)$(`[data-g="${g}"]`).focus({preventScroll:true});return}sel=sel==t.dataset.m?null:t.dataset.m;mark()};
+document.onkeydown=e=>{if((e.target.dataset?.m||e.target.dataset?.g)&&(e.key=='Enter'||e.key==' ')){e.preventDefault();pick(e.target,1)}};
+document.onclick=e=>{const t=e.target.closest('[data-m],[data-g],button');if(!t)return;const d=t.dataset;
+if(d.m||d.g)pick(t);else if('c'in d){$('main').classList.toggle('gold',!!d.c);$$('.sw button').forEach(b=>b.setAttribute('aria-pressed',b==t))}else if(d.p){per=d.p;ms();$(`[data-p="${per}"]`).focus({preventScroll:true})}
+else if('h'in d||'d'in d){const on=t.getAttribute('aria-pressed')!='true';$$('button',t.parentNode).forEach(b=>b.setAttribute('aria-pressed',b==t&&on))}
+else if('s'in d){t.textContent='Записано';t.disabled=true;t.classList.remove('go')}};
+}</script></body></html>
