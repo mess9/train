@@ -10,6 +10,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.skiaPaint
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -129,6 +130,10 @@ actual val serverConfigurable: Boolean = false
 actual val deviceKind: String = train.core.DEVICE_WEB
 
 actual fun httpClient(): HttpClient = HttpClient(Js) { followRedirects = false }
+
+actual fun androidx.compose.ui.graphics.Paint.dither() {
+    skiaPaint.isDither = true
+}
 
 actual fun decodeImage(bytes: ByteArray, max: Int): ImageBitmap {
     val img = Image.makeFromEncoded(bytes)

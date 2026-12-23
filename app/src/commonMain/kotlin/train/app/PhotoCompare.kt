@@ -152,7 +152,7 @@ fun PhotoCompare(app: AppState) {
                             Box(Modifier.fillMaxWidth().aspectRatio(0.8f).clip(RoundedCornerShape(8.dp)).background(C.Field)
                                 .border(if (chosen) 2.dp else 1.dp, if (chosen) C.Lime else C.Border, RoundedCornerShape(8.dp))) {
                                 val image = p.thumbs[photo.id]
-                                if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                if (image != null) PhotoThumb(image)
                                 else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Ico(Icon.Image, 20.dp, C.Faint) }
                             }
                             Txt("${photo.takenAt.date().dm()}.${photo.takenAt.date().year % 100}", ts(11.sp, C.Muted))

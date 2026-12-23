@@ -33,15 +33,14 @@ import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.LinearGradientShader
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.RadialGradientShader
 import androidx.compose.ui.graphics.ShaderBrush
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
@@ -50,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,12 +58,11 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.sin
-import kotlin.random.Random
 import kotlinx.coroutines.delay
 import train.core.BlockRole
 import train.core.Rating
 
-// Материал экранов: фон с зерном, тактильные кнопки, утопленные поля, металл, столбики подходов
+// Материал экранов: гладкий фон, тактильные кнопки, утопленные поля, металл, столбики подходов
 
 /** Два мягких пятна фона: у верхнего левого края и у нижнего правого. */
 data class Glow(val top: Color, val bottom: Color)
@@ -76,52 +75,52 @@ fun glow(s: Screen): Glow = when (s) {
     else -> Glow(Color(0xFF26331F), Color(0xFF1A2433))
 }
 
-private const val GRAIN = 128
-
-/** Плитка шума: чёрные и белые точки не плотнее 3 % — прячет ступени градиента. */
-private val grain: ImageBitmap by lazy {
-    ImageBitmap(GRAIN, GRAIN).also { tile ->
-        val canvas = Canvas(tile)
-        val paint = Paint()
-        val random = Random(7)
-        for (y in 0 until GRAIN) for (x in 0 until GRAIN) {
-            paint.color = (if (random.nextBoolean()) Color.White else Color.Black).copy(alpha = random.nextInt(8) / 255f)
-            canvas.drawRect(x.toFloat(), y.toFloat(), x + 1f, y + 1f, paint)
-        }
-    }
-}
+/** Готовые фоны: видов пять, при смене размера окна прежние не нужны. */
+private val backgrounds = mutableMapOf<Glow, ImageBitmap>()
 
 /**
- * Фон экрана. Рисуется один раз в картинку, точка — 1 dp: холст перерисовывается целиком на каждый
- * кадр (секундомер, полоса отдыха), и градиенты с шумом на весь экран вдвое снижали частоту кадров.
+ * Фон экрана — готовая картинка, точка на 1 dp: холст перерисовывается целиком на каждый кадр
+ * (секундомер, полоса отдыха), и градиенты на весь экран вдвое снижали частоту кадров, а картинка
+ * пиксель в пиксель рисуется четверть секунды — заметно на каждом переходе. Растягивать можно
+ * только гладкое: шум крупнее одной ступени яркости виден на телефоне квадратами.
  */
 fun Modifier.screenBackground(glow: Glow): Modifier = drawWithCache {
     val w = ceil(size.width / density).toInt().coerceAtLeast(1)
     val h = ceil(size.height / density).toInt().coerceAtLeast(1)
-    val area = Size(w.toFloat(), h.toFloat())
-    val image = ImageBitmap(w, h)
-    CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(image), area) {
-        drawRect(C.Bg)
-        spot(glow.top, Offset(w * 0.15f, 0f), w * 1.2f, 420f)
-        spot(glow.bottom, Offset(area.width, area.height), w * 1.1f, 380f)
-        drawRect(ShaderBrush(ImageShader(grain, TileMode.Repeated, TileMode.Repeated)))
+    if (backgrounds.values.any { it.width != w || it.height != h }) backgrounds.clear()
+    val image = backgrounds.getOrPut(glow) {
+        ImageBitmap(w, h).also { image ->
+            CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(image), Size(w.toFloat(), h.toFloat())) {
+                drawRect(C.Bg)
+                spot(glow.top, Offset(w * 0.15f, 0f), w * 1.25f, 460f)
+                spot(glow.bottom, Offset(w.toFloat(), h.toFloat()), w * 1.15f, 420f)
+            }
+        }
     }
-    onDrawBehind {
-        scale(density, Offset.Zero) { drawImage(image, filterQuality = FilterQuality.None) }
-    }
+    val target = IntSize(ceil(size.width).toInt(), ceil(size.height).toInt())
+    onDrawBehind { drawImage(image, dstSize = target, filterQuality = FilterQuality.Low) }
 }
 
-/** Эллипс, гаснущий к краю: круглый градиент, растянутый по осям. */
-private fun DrawScope.spot(color: Color, center: Offset, rx: Float, ry: Float) {
-    withTransform({
-        translate(center.x, center.y)
-        scale(rx, ry, Offset.Zero)
-    }) {
-        drawRect(
-            Brush.radialGradient(listOf(color, color.copy(alpha = 0f)), Offset.Zero, 1f),
-            Offset(-center.x / rx, -center.y / ry), Size(size.width / rx, size.height / ry),
-        )
+/** Плавный спад: у линейного видна граница пятна — глаз цепляется за излом яркости. */
+private val falloff = List(17) { i ->
+    val x = i / 16f
+    x to 1 - x * x * (3 - 2 * x)
+}
+
+/**
+ * Эллипс, гаснущий к краю: круглый градиент, растянутый по осям. Ступени тёмного градиента
+ * прячет дизеринг Skia — шум в одну ступень яркости, глазом не различимый.
+ */
+private fun DrawScope.spot(color: Color, center: Offset, rx: Float, ry: Float) = drawIntoCanvas { canvas ->
+    val paint = Paint().apply {
+        dither()
+        shader = RadialGradientShader(Offset.Zero, 1f, falloff.map { color.copy(alpha = it.second) }, falloff.map { it.first })
     }
+    canvas.save()
+    canvas.translate(center.x, center.y)
+    canvas.scale(rx, ry)
+    canvas.drawRect(-center.x / rx, -center.y / ry, (size.width - center.x) / rx, (size.height - center.y) / ry, paint)
+    canvas.restore()
 }
 
 /**
@@ -202,6 +201,16 @@ fun Modifier.metalRim(radius: Dp, brush: Brush = rim): Modifier = drawWithConten
 fun TextStyle.silver(from: Color = Color.White, to: Color = Color(0xFF8B939D)): TextStyle =
     copy(brush = metal(175f, 0f to from, 0.25f to from, 0.85f to to, 1f to to))
 
+private val slab = metal(165f, 0f to Color(0xFF2B3037), 0.45f to Color(0xFF14171B), 1f to Color(0xFF1C2025))
+private val slabGlints = metal(
+    112f, 0f to Color.Transparent, 0.18f to Color.Transparent, 0.3f to Color(0x14FFFFFF), 0.34f to Color(0x06FFFFFF), 0.35f to Color.Transparent,
+    0.66f to Color.Transparent, 0.76f to Color(0x0CFFFFFF), 0.77f to Color.Transparent, 1f to Color.Transparent,
+)
+
+/** Плита под гантелью: тёмная сталь с серебряной кромкой. */
+fun Modifier.steelSlab(radius: Dp = 14.dp): Modifier =
+    clip(RoundedCornerShape(radius)).background(slab).background(slabGlints).metalRim(radius)
+
 private val plate = metal(160f, 0f to Color(0xFF2A2E34), 1f to Color(0xFF0B0C0E))
 private val glint = metal(
     112f, 0f to Color.Transparent, 0.4f to Color.Transparent, 0.5f to Color(0x1CFFFFFF), 0.6f to Color.Transparent, 1f to Color.Transparent,
@@ -260,7 +269,7 @@ fun Modifier.vignette(): Modifier = drawWithContent {
         scale(rx, ry, Offset.Zero)
     }) {
         drawRect(
-            Brush.radialGradient(0.39f to Color(0x00080A0C), 1f to Color(0xC7080A0C), center = Offset.Zero, radius = 1f),
+            Brush.radialGradient(0.22f to Color(0x00080A0C), 0.55f to Color(0x59080A0C), 0.8f to Color(0xB8080A0C), 1f to Color(0xF2080A0C), center = Offset.Zero, radius = 1f),
             Offset(-center.x / rx, -center.y / ry), Size(size.width / rx, size.height / ry),
         )
     }

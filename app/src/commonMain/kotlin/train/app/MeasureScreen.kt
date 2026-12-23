@@ -224,7 +224,7 @@ private fun WeightCard(all: List<Measurement>, from: LocalDate, period: StatsPer
             if (points.size < 2) return@Column
             Gap(8.dp)
             WeightChart(points, line)
-            Txt("● после тренировки, ○ отдельно, линия — сглаженный вес", T.small, Modifier.padding(top = 4.dp))
+            WeightLegend(Modifier.padding(top = 4.dp))
         }
     }
 }

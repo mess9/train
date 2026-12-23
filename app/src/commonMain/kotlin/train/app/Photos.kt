@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -177,8 +178,17 @@ fun PhotoGallery(app: AppState, photos: List<Photo>) {
     }
 }
 
-/** Превью чуть приглушены: снимок не должен кричать громче цифр. Открытый — как снят. */
-private val calm = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.72f) })
+private val calm = ColorFilter.colorMatrix(
+    ColorMatrix().apply { setToSaturation(0.42f) }.also { m ->
+        // Чуть темнее и холоднее — в тон графиту экрана
+        listOf(0.86f, 0.89f, 0.94f).forEachIndexed { row, k -> for (col in 0..2) m[row, col] *= k }
+    },
+)
+
+/** Превью приглушены и темнеют к углам: снимок не должен кричать громче цифр. Открытый — как снят. */
+@Composable
+fun PhotoThumb(image: ImageBitmap) =
+    Image(image, null, Modifier.fillMaxSize().vignette(), contentScale = ContentScale.Crop, colorFilter = calm)
 
 /** Первый и последний снимок одного ракурса рядом. */
 @Composable
@@ -239,7 +249,7 @@ private fun PhotoTile(app: AppState, photo: Photo, modifier: Modifier) {
     LaunchedEffect(photo.id) { app.progress.thumb(photo.id) }
     val img = app.progress.thumbs[photo.id]
     Box(modifier.aspectRatio(PHOTO_ASPECT_RATIO).clip(RoundedCornerShape(10.dp)).background(C.Field).tap { app.progress.open(photo.id) }) {
-        if (img != null) Image(img, null, Modifier.fillMaxSize().vignette(), contentScale = ContentScale.Crop, colorFilter = calm)
+        if (img != null) PhotoThumb(img)
         else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Ico(Icon.Image, 24.dp, C.Faint) }
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0x99000000)).padding(horizontal = 6.dp, vertical = 3.dp)) {
             Txt(photo.takenAt.date().dayMonth() + (poseLabel(photo.pose)?.let { " · " + it.lowercase() } ?: ""), ts(10.sp, C.Soft), maxLines = 1)

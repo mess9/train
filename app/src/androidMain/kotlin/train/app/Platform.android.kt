@@ -237,6 +237,10 @@ actual fun httpClient(): HttpClient = HttpClient(OkHttp) {
     }
 }
 
+actual fun androidx.compose.ui.graphics.Paint.dither() {
+    asFrameworkPaint().isDither = true
+}
+
 actual fun decodeImage(bytes: ByteArray, max: Int): ImageBitmap {
     // Сначала только размеры: снимок с телефона целиком в памяти не нужен
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

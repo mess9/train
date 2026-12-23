@@ -98,6 +98,9 @@ expect fun httpClient(): HttpClient
 /** Картинка из JPEG/PNG, уменьшенная до [max] px по длинной стороне: полный снимок в памяти не держим. */
 expect fun decodeImage(bytes: ByteArray, max: Int = Int.MAX_VALUE): ImageBitmap
 
+/** Дизеринг градиента: без него на тёмном видны ступени. */
+expect fun androidx.compose.ui.graphics.Paint.dither()
+
 /** Сон, пульс, шаги из Health Connect → сервер (ADR 0015): есть только у APK. */
 expect val healthSupported: Boolean
 

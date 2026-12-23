@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
@@ -148,14 +149,16 @@ fun DumbbellScreen(app: AppState) {
 
         if (w != null) {
             Gap(16.dp)
-            built.forEachIndexed { n, d ->
-                key(n) { DumbbellArt(gear, d, Modifier.fillMaxWidth().height(if (two) 110.dp else 150.dp)) }
+            Column(Modifier.fillMaxWidth().steelSlab().padding(horizontal = 10.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                built.forEachIndexed { n, d ->
+                    key(n) { DumbbellArt(gear, d, Modifier.fillMaxWidth().height(if (two) 112.dp else 158.dp)) }
+                }
             }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconBtn(Icon.Minus, { pick(i - 1) }, 52.dp, if (i > 0) C.Text else C.Dash, label = "Легче")
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Row(verticalAlignment = Alignment.Bottom) {
-                        Txt(kg(w), ts(44.sp, weight = FontWeight.Bold))
+                        Txt(kg(w), ts(48.sp, weight = FontWeight.Bold).silver())
                         Txt(if (two) " кг ×2" else " кг", ts(18.sp, C.Muted, FontWeight.Medium), Modifier.padding(bottom = 8.dp))
                     }
                 }
@@ -282,8 +285,12 @@ private fun WeightSlider(values: List<Double>, index: Int, onIndex: (Int) -> Uni
             prev = x
         }
         val thumb = Offset(xOf(pos), y)
-        drawCircle(C.Lime, 12.dp.toPx(), thumb)
-        drawCircle(C.OnLime, 3.dp.toPx(), thumb)
+        // Бегунок — торец блина: сталь, проточка и лаймовая втулка
+        val tr = 13.dp.toPx()
+        drawCircle(Color(0x66000000), tr, thumb + Offset(0f, 2.dp.toPx()))
+        drawCircle(steel(thumb.y - tr, thumb.y + tr), tr, thumb)
+        drawCircle(Color(0xFF1B1E22), tr * 0.66f, thumb)
+        drawCircle(C.Lime, tr * 0.36f, thumb)
     }
 }
 
@@ -327,18 +334,21 @@ internal fun DumbbellArt(gear: Gear, d: Dumbbell, modifier: Modifier, against: D
     val heaviest = gear.plates.maxOfOrNull { it.weight } ?: 1.0
     val longest = gear.handles.filter { it.count > 0 }.maxOf { length(it) }
     val metal = hd.material?.startsWith("метал") == true
+    val measurer = rememberTextMeasurer()
+    val font = ts(10.sp, weight = FontWeight.Bold)
+    val labels = remember(gear, measurer, font) { gear.plates.map { measurer.measure(it.label, font) } }
     Canvas(modifier) {
         val cy = size.height / 2
         val mm = size.width * 0.93f / longest.toFloat()
         val dMax = size.height * 0.96f
         val sleeve = (hd.sleeveMm * mm).toFloat()
         val grip = ((length(hd) - 2 * hd.sleeveMm) * mm).toFloat()
-        val collar = 5.dp.toPx()
+        val collar = 7.dp.toPx()
         val nutW = 10.dp.toPx()
         val t = ((sleeve - nutW - 2.dp.toPx()) / most).coerceAtLeast(2f)
         val start = grip / 2 + collar
-        val gripH = size.height * 0.11f
-        val collarH = size.height * 0.26f
+        val gripH = size.height * 0.13f
+        val collarH = size.height * 0.34f
         // Скругление от рукояти к муфте: по горизонтали чуть дальше, чем по высоте
         val reach = (collarH - gripH) / 2 * 1.3f
         val skin = { top: Float, bottom: Float -> if (metal) steel(top, bottom) else plastic(top, bottom) }
@@ -397,32 +407,63 @@ internal fun DumbbellArt(gear: Gear, d: Dumbbell, modifier: Modifier, against: D
                 close()
             }
             drawPath(fillet, skin(cTop, cBot))
-            drawRoundRect(skin(cTop, cBot), Offset(xg, cTop), Size(collar, collarH), CornerRadius(collar / 2))
+            drawRoundRect(skin(cTop, cBot), Offset(xg, cTop), Size(collar, collarH), CornerRadius(1.5.dp.toPx()))
+            drawLine(Color.Black.copy(alpha = 0.45f), Offset(xg + collar * 0.45f, cTop), Offset(xg + collar * 0.45f, cBot), 1.dp.toPx())
             plates.sortedBy { it.shown }.forEach { p ->
                 if (p.shown <= 0f) return@forEach
                 val plate = gear.plates[p.type]
                 val dia = (dMax * sqrt(plate.weight / heaviest).toFloat()).coerceAtLeast(size.height * 0.3f) * (0.7f + 0.3f * p.shown)
                 val metalPlate = plate.material?.startsWith("метал") == true
-                val px = sx + p.slot * t + t * 0.07f
-                val w = t * 0.86f
-                val r = CornerRadius(minOf(w * 0.35f, 4.dp.toPx()))
-                val o = Offset(px, cy - dia / 2)
-                val fill = if (metalPlate) Color(0xFF9AA1AA) else Color(0xFF30353C)
-                val edge = if (metalPlate) Color(0xFFC3C8CE) else Color(0xFF5A616B)
-                if (p.hot) {
-                    drawRoundRect(lerp(fill, mark, 0.6f), o, Size(w, dia), r, alpha = p.shown * if (mark == C.Lime) 1f else 0.55f)
-                    drawRoundRect(mark, o, Size(w, dia), r, style = Stroke(1.5.dp.toPx()), alpha = p.shown)
-                } else {
-                    drawRoundRect(fill, o, Size(w, dia), r, alpha = p.shown)
-                    drawRoundRect(edge, o, Size(w, dia), r, style = Stroke(1.dp.toPx()), alpha = p.shown)
-                }
+                disc(Offset(sx + p.slot * t + t * 0.03f, cy - dia / 2), Size(t * 0.94f, dia), metalPlate, p.shown, mark.takeIf { p.hot })
             }
             val lockX = sx + nut * t + 1.dp.toPx()
             if (hd.quick) weiderNut(lockX, cy, nutW, size.height) else wingNut(lockX, cy, nutW, size.height)
         }
         half()
         scale(-1f, 1f, pivot = center) { half() }
+        // Вес на ободе блина; на мелких схемах подсказок не помещается
+        if (t >= 11.dp.toPx()) plates.filter { it.shown > 0.5f && !it.hot }.forEach { p ->
+            val text = labels[p.type]
+            val ink = if (gear.plates[p.type].material?.startsWith("метал") == true) Color(0xE6101214) else Color(0xE6DDE2E7)
+            for (dir in listOf(-1f, 1f)) {
+                val c = Offset(center.x + dir * (start + (p.slot + 0.5f) * t), cy)
+                rotate(-90f, c) { drawText(text, ink, Offset(c.x - text.size.width / 2f, c.y - text.size.height / 2f), alpha = p.shown) }
+            }
+        }
     }
+}
+
+private val ironStops = listOf(0f to 0xFF2A2E33, 0.07f to 0xFF59616A, 0.24f to 0xFF7B848E, 0.36f to 0xFF454B53, 0.7f to 0xFF202429, 1f to 0xFF0D0F11).map { it.first to Color(it.second) }
+private val chromeStops = listOf(0f to 0xFF5A6169, 0.07f to 0xFFB9C0C7, 0.24f to 0xFFF4F6F8, 0.36f to 0xFFA3ABB3, 0.7f to 0xFF666D76, 1f to 0xFF2C3036).map { it.first to Color(it.second) }
+
+/**
+ * Блин с ребра: цилиндр со снятыми фасками и двумя проточками. Металлический — светлая сталь,
+ * пластиковый — чёрный чугун. [hot] — блин, который снимают или надевают.
+ */
+private fun DrawScope.disc(o: Offset, s: Size, metal: Boolean, shown: Float, hot: Color?) {
+    val c = minOf(s.width * 0.22f, 4.dp.toPx())
+    val r = o.x + s.width
+    val b = o.y + s.height
+    val body = Path().apply {
+        moveTo(o.x + c, o.y); lineTo(r - c, o.y); lineTo(r, o.y + c); lineTo(r, b - c)
+        lineTo(r - c, b); lineTo(o.x + c, b); lineTo(o.x, b - c); lineTo(o.x, o.y + c); close()
+    }
+    val stops = (if (metal) chromeStops else ironStops).map { (at, color) -> at to if (hot == null) color else lerp(color, hot, 0.6f) }
+    drawPath(body, Brush.verticalGradient(*stops.toTypedArray(), startY = o.y, endY = b), alpha = shown)
+    // Торцы уходят в тень, грань к рукояти ловит свет
+    drawPath(
+        body,
+        Brush.horizontalGradient(
+            0f to Color(0x59FFFFFF), 0.12f to Color(0x14FFFFFF), 0.22f to Color.Transparent, 0.72f to Color.Transparent, 1f to Color(0x99000000),
+            startX = o.x, endX = r,
+        ),
+        alpha = shown,
+    )
+    if (s.width >= 8.dp.toPx()) for (x in listOf(o.x + s.width * 0.17f, o.x + s.width * 0.83f)) {
+        drawLine(Color(0x80000000), Offset(x, o.y + c), Offset(x, b - c), 1.dp.toPx(), alpha = shown)
+        drawLine(Color(0x2EFFFFFF), Offset(x + 1.dp.toPx(), o.y + c), Offset(x + 1.dp.toPx(), b - c), 0.6.dp.toPx(), alpha = shown)
+    }
+    drawPath(body, hot ?: Color(0xFF07080A), style = Stroke((if (hot == null) 0.8 else 1.5).dp.toPx()), alpha = shown)
 }
 
 /** Полированная сталь: тёмные края, яркий блик чуть выше оси. */
@@ -446,8 +487,8 @@ private fun length(h: Handle) = h.lengthMm ?: (2 * h.sleeveMm + 140)
  * уже — её крутят рукой за секунды.
  */
 private fun DrawScope.weiderNut(x: Float, cy: Float, w: Float, h: Float) {
-    val color = C.Lime
-    val groove = lerp(C.Lime, Color.Black, 0.45f)
+    val color = steel(cy - h * 0.15f, cy + h * 0.15f)
+    val groove = Color(0xFF33383E)
     val flangeW = w * 0.28f
     val flangeH = h * 0.3f
     drawRoundRect(color, Offset(x, cy - flangeH / 2), Size(flangeW, flangeH), CornerRadius(flangeW * 0.4f))
@@ -470,13 +511,13 @@ private fun DrawScope.weiderNut(x: Float, cy: Float, w: Float, h: Float) {
         val y = cy + (k - 2) * outer * 0.28f
         drawLine(groove, Offset(bodyX + 1.dp.toPx(), y), Offset(bodyX + bodyW - 1.5.dp.toPx(), y), 1.dp.toPx())
     }
-    drawLine(groove, Offset(bodyX, cy - inner / 2 + 1.dp.toPx()), Offset(bodyX, cy + inner / 2 - 1.dp.toPx()), 1.dp.toPx())
+    drawLine(C.Lime, Offset(bodyX, cy - inner / 2), Offset(bodyX, cy + inner / 2), 1.5.dp.toPx())
 }
 
 /** Барашек сбоку: втулка и два крыла вверх и вниз. */
 private fun DrawScope.wingNut(x: Float, cy: Float, w: Float, h: Float) {
-    val color = C.Lime
     val hubH = h * 0.2f
+    val color = steel(cy - hubH * 1.6f, cy + hubH * 1.6f)
     drawRoundRect(color, Offset(x, cy - hubH / 2), Size(w, hubH), CornerRadius(w * 0.3f))
     val wing = h * 0.22f
     for (dir in listOf(-1f, 1f)) {
@@ -489,4 +530,5 @@ private fun DrawScope.wingNut(x: Float, cy: Float, w: Float, h: Float) {
         }
         drawPath(p, color)
     }
+    drawLine(C.Lime, Offset(x + w * 0.12f, cy - hubH / 2), Offset(x + w * 0.12f, cy + hubH / 2), 1.5.dp.toPx())
 }

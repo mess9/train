@@ -1,5 +1,13 @@
 package train.app
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -99,98 +107,134 @@ fun BodyGroup.label() = when (this) {
 fun sets(x: Double): String = if (x == x.roundToInt().toDouble()) x.roundToInt().toString() else num(x)
 
 // Схема тела: фигура 100 × 200, описана левая половина; `pair` — ещё и зеркально справа. Это
-// схема, а не анатомический рисунок: контур и мышцы — многоугольники с острыми углами, круглые
-// только голова, кисти и стопы. Сначала силуэт одним цветом без обводки — руки, ноги, торс
-// сливаются в одну фигуру, — поверх мышцы с тёмной обводкой: между соседями тонкий шов, а не дыра
+// схема, а не анатомический рисунок: всё — многоугольники с острыми углами. Сначала силуэт с
+// серебряной кромкой — руки, ноги, торс сливаются в одну фигуру, — поверх гранёные мышцы и
+// нейтральные пластины (голова, кисти, колени): грани светлее к свету сверху слева, как на розе
 
-private sealed interface Part {
-    val region: BodyRegion?
-    val pair: Boolean
-    fun path(mirror: Boolean): Path
-    fun contains(x: Float, y: Float, mirror: Boolean): Boolean
+/** Многоугольник: мышца [region] или, без неё, нейтральная пластина. */
+private class Part(vararg val xy: Float, val region: BodyRegion? = null, val pair: Boolean = true) {
+    fun points(mirror: Boolean) = (xy.indices step 2).map { Offset(if (mirror) 100 - xy[it] else xy[it], xy[it + 1]) }
 }
 
-private class Oval(val cx: Float, val cy: Float, val rx: Float, val ry: Float, override val region: BodyRegion? = null, override val pair: Boolean = true) : Part {
-    private fun x(mirror: Boolean) = if (mirror) 100 - cx else cx
-    override fun path(mirror: Boolean) = Path().apply { addOval(Rect(x(mirror) - rx, cy - ry, x(mirror) + rx, cy + ry)) }
-    override fun contains(x: Float, y: Float, mirror: Boolean): Boolean {
-        val dx = (x - x(mirror)) / rx
-        val dy = (y - cy) / ry
-        return dx * dx + dy * dy <= 1
-    }
-}
-
-private class Bar(val l: Float, val t: Float, val r: Float, val b: Float, override val region: BodyRegion? = null, override val pair: Boolean = false) : Part {
-    private fun rect(mirror: Boolean) = if (mirror) Rect(100 - r, t, 100 - l, b) else Rect(l, t, r, b)
-    override fun path(mirror: Boolean) = Path().apply { addRect(rect(mirror)) }
-    override fun contains(x: Float, y: Float, mirror: Boolean) = rect(mirror).contains(Offset(x, y))
-}
-
-private class Poly(vararg val xy: Float, override val region: BodyRegion? = null, override val pair: Boolean = true) : Part {
-    private fun points(mirror: Boolean) = (xy.indices step 2).map { Offset(if (mirror) 100 - xy[it] else xy[it], xy[it + 1]) }
-
-    override fun path(mirror: Boolean) = Path().apply {
-        points(mirror).forEachIndexed { i, o -> if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) }
-        close()
+/** Часть на своей стороне: контур и грани — треугольники от середины к рёбрам, у каждой свой свет. */
+private class Shape(val part: Part, mirror: Boolean) {
+    private val points = part.points(mirror)
+    val path = polygon(points)
+    val facets: List<Pair<Path, Float>> = run {
+        val mid = Offset(points.map { it.x }.average().toFloat(), points.map { it.y }.average().toFloat())
+        points.indices.map { i ->
+            val a = points[i]
+            val b = points[(i + 1) % points.size]
+            val out = (a + b) / 2f - mid
+            // Нормаль ребра наружу от середины
+            val n = Offset(b.y - a.y, a.x - b.x).let { if (it.x * out.x + it.y * out.y < 0) -it else it }
+            polygon(listOf(a, b, mid)) to if (n == Offset.Zero) 0f else (n.x * -0.5f + n.y * -0.866f) / n.getDistance()
+        }
     }
 
-    override fun contains(x: Float, y: Float, mirror: Boolean): Boolean {
-        val p = points(mirror)
+    fun contains(x: Float, y: Float): Boolean {
         var inside = false
-        var j = p.lastIndex
-        for (i in p.indices) {
-            if ((p[i].y > y) != (p[j].y > y) && x < (p[j].x - p[i].x) * (y - p[i].y) / (p[j].y - p[i].y) + p[i].x) inside = !inside
+        var j = points.lastIndex
+        for (i in points.indices) {
+            val p = points[i]
+            val q = points[j]
+            if ((p.y > y) != (q.y > y) && x < (q.x - p.x) * (y - p.y) / (q.y - p.y) + p.x) inside = !inside
             j = i
         }
         return inside
     }
 }
 
-private val silhouette = listOf(
-    Oval(50f, 13.5f, 8.5f, 10f, pair = false),
-    Bar(45f, 20f, 55f, 32f),
-    // Торс: от шеи по плечу, подмышка, талия, бедро, промежность
-    Poly(45.5f, 28f, 36f, 31f, 28f, 34f, 31f, 46f, 34f, 52f, 36.5f, 66f, 37f, 80f, 35f, 90f, 33f, 96f, 34f, 100f, 40f, 104f, 50f, 108f, 60f, 104f, 66f, 100f, 67f, 96f, 65f, 90f, 63f, 80f, 63.5f, 66f, 66f, 52f, 69f, 46f, 72f, 34f, 64f, 31f, 54.5f, 28f, pair = false),
-    Poly(28f, 34f, 23f, 39f, 22f, 48f, 20.5f, 60f, 19.5f, 72f, 17.5f, 84f, 16.5f, 96f, 22.5f, 96f, 25f, 84f, 27.5f, 72f, 30.5f, 60f, 32f, 48f, 31f, 40f),
-    Oval(19.5f, 101f, 3.5f, 5f),
-    Poly(33f, 94f, 31.5f, 112f, 33f, 135f, 35f, 149f, 34f, 163f, 36.5f, 183f, 38f, 188f, 43.5f, 188f, 44f, 178f, 45.5f, 160f, 46.5f, 148f, 48.5f, 128f, 50f, 107f, 42f, 100f),
-    Oval(40.5f, 191f, 5f, 3f),
+private fun polygon(points: List<Offset>) = Path().apply {
+    points.forEachIndexed { i, o -> if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) }
+    close()
+}
+
+private fun shapes(parts: List<Part>) = parts.flatMap { p -> listOfNotNull(Shape(p, false), if (p.pair) Shape(p, true) else null) }
+
+private val silhouette = shapes(
+    listOf(
+        // Голова и шея
+        Part(50f, 2f, 44.5f, 3.5f, 41.5f, 8.5f, 42f, 15f, 44.5f, 20.5f, 45f, 27f, 50f, 34f, 55f, 27f, 55.5f, 20.5f, 58f, 15f, 58.5f, 8.5f, 55.5f, 3.5f, pair = false),
+        // Торс: плечо, подмышка, талия, бедро, промежность
+        Part(50f, 26f, 45f, 26f, 38f, 29.5f, 29f, 32.5f, 27f, 40f, 31f, 48f, 33.5f, 59f, 36.8f, 70f, 36.8f, 80f, 34.5f, 90f, 32.5f, 98f, 38f, 106f, 50f, 111f),
+        Part(31f, 32f, 24.5f, 34.8f, 21f, 41f, 20.3f, 50f, 18.4f, 58f, 17.5f, 67f, 15.2f, 76f, 13.6f, 88f, 13.2f, 97f, 18.8f, 98f, 21.7f, 88f, 25.5f, 77f, 28.2f, 67f, 31.2f, 55f, 33f, 46f),
+        Part(13.2f, 96f, 11.3f, 103f, 12.3f, 110f, 15.5f, 113.5f, 18.8f, 109f, 19.4f, 103f, 18.8f, 96.5f),
+        Part(33f, 95f, 30.6f, 110f, 30.9f, 125f, 33f, 140f, 34f, 148f, 32.6f, 159f, 33.2f, 171f, 35.7f, 184f, 36f, 191f, 42.8f, 191f, 43.2f, 181f, 45.6f, 168f, 46.3f, 157f, 45.6f, 148f, 48.2f, 132f, 50f, 112f, 50f, 105f, 40f, 98f),
+        Part(36f, 188f, 33.5f, 195f, 35f, 199f, 43.2f, 199f, 44f, 194f, 42.8f, 188f),
+    ),
 )
 
-private val delts = Poly(34.5f, 33.5f, 29f, 34f, 24f, 39f, 23f, 47f, 26f, 50.5f, 30f, 46f, 33.5f, 39f, region = BodyRegion.SHOULDERS)
-private val forearms = Poly(20f, 73f, 27f, 73f, 25f, 81f, 22f, 95f, 18f, 95f, 18.3f, 84f, region = BodyRegion.FOREARMS)
-
-private val front = silhouette + listOf(
-    delts,
-    forearms,
-    Poly(49f, 36f, 49f, 52f, 42f, 55f, 35f, 52f, 33f, 45f, 36f, 37f, region = BodyRegion.CHEST),
-    Poly(24f, 53f, 29f, 52.5f, 30f, 58f, 28.5f, 68f, 25f, 70.5f, 22f, 64f, region = BodyRegion.BICEPS),
-    Poly(36.5f, 57f, 42f, 59f, 42.5f, 86f, 39.5f, 92f, 37f, 84f, 37f, 68f, region = BodyRegion.OBLIQUES),
-    // Пресс кубиками: три ряда и низ
-    Bar(43.5f, 56f, 49f, 64.5f, BodyRegion.ABS, pair = true),
-    Bar(43.5f, 66f, 49f, 74f, BodyRegion.ABS, pair = true),
-    Bar(43.5f, 75.5f, 49f, 83.5f, BodyRegion.ABS, pair = true),
-    Poly(43.5f, 85f, 49f, 85f, 49f, 97f, 45f, 93f, region = BodyRegion.ABS),
-    Poly(34f, 98f, 41f, 101f, 45f, 112f, 46f, 140f, 42f, 147f, 37f, 146f, 33.5f, 128f, 32.5f, 110f, region = BodyRegion.QUADS),
-    Poly(45.8f, 104f, 49f, 108.5f, 48.6f, 118f, 46.6f, 128f, 46.2f, 113f, region = BodyRegion.ADDUCTORS),
-    Poly(35.5f, 153f, 40f, 152f, 43.5f, 158f, 43f, 175f, 40.5f, 184f, 37.5f, 183f, 35.5f, 168f, region = BodyRegion.CALVES),
+private val arms = listOf(
+    Part(18.4f, 68.5f, 21.8f, 68.8f, 21.6f, 78f, 18.6f, 90f, 15.4f, 95.5f, 14.7f, 88f, 16.3f, 77f, region = BodyRegion.FOREARMS),
+    Part(22.9f, 69f, 26.6f, 68.8f, 24.5f, 77f, 20.8f, 88f, 17.8f, 95.8f, 19.8f, 90f, 22.6f, 78.5f, region = BodyRegion.FOREARMS),
+    Part(14f, 97.2f, 18f, 97.2f, 18.6f, 103f, 17.8f, 108.5f, 15.4f, 111.8f, 13.2f, 109f, 12.4f, 103f),
 )
 
-private val back = silhouette + listOf(
-    delts,
-    forearms,
-    Poly(50f, 21f, 55f, 27f, 64f, 32.5f, 58f, 38f, 53f, 52f, 50f, 62f, 47f, 52f, 42f, 38f, 36f, 32.5f, 45f, 27f, region = BodyRegion.TRAPS, pair = false),
-    Poly(33f, 46f, 38f, 41.5f, 44f, 46.5f, 47.2f, 57f, 46f, 68f, 42f, 80f, 38.5f, 86f, 37.6f, 74f, 35.8f, 58f, region = BodyRegion.UPPER_BACK),
-    Poly(48.8f, 64f, 48.8f, 95f, 44f, 95f, 42.5f, 86f, 45.5f, 72f, region = BodyRegion.LOWER_BACK),
-    Poly(23f, 52f, 27f, 51.5f, 30f, 53f, 30f, 62f, 28f, 70f, 23.5f, 70f, 21.5f, 60f, region = BodyRegion.TRICEPS),
-    Poly(34f, 97f, 42f, 95.5f, 48.8f, 99f, 48.8f, 111f, 44f, 115f, 36f, 113f, 33f, 105f, region = BodyRegion.GLUTES),
-    Poly(33.5f, 117f, 40f, 115.5f, 48f, 117f, 47f, 137f, 44f, 146f, 38f, 146f, 34f, 132f, region = BodyRegion.HAMSTRINGS),
-    Poly(35.5f, 152f, 41f, 150.5f, 44.6f, 156f, 44f, 168f, 41.5f, 180f, 38f, 180f, 35f, 166f, region = BodyRegion.CALVES),
+private val front = shapes(
+    arms + listOf(
+        Part(50f, 3f, 45f, 4.4f, 42.5f, 8.8f, 43f, 13f, 57f, 13f, 57.5f, 8.8f, 55f, 4.4f, pair = false),
+        Part(43.1f, 14f, 45.4f, 20f, 48.4f, 23f, 51.6f, 23f, 54.6f, 20f, 56.9f, 14f, pair = false),
+        Part(45.9f, 23.5f, 48f, 25f, 49.4f, 32.8f, 46.3f, 31f),
+        Part(45f, 27f, 45.4f, 31.4f, 41f, 32.6f, 33.4f, 32.4f, 39f, 30f, region = BodyRegion.TRAPS),
+        // Дельта: передний и средний пучок
+        Part(32.4f, 33.6f, 36.4f, 34.8f, 34.4f, 40.2f, 31f, 45.6f, 28.8f, 44.4f, 28.9f, 38f, region = BodyRegion.SHOULDERS),
+        Part(31.3f, 33.4f, 27.8f, 38f, 27.7f, 45f, 24.5f, 51f, 21.7f, 47.5f, 22f, 41f, 25.2f, 35.7f, region = BodyRegion.SHOULDERS),
+        // Грудь: верх и низ
+        Part(49.3f, 34.4f, 49.3f, 42.2f, 41f, 43.2f, 34.8f, 41.4f, 37.6f, 35.2f, 43f, 33.6f, region = BodyRegion.CHEST),
+        Part(49.3f, 43.3f, 49.3f, 51f, 45f, 54.2f, 37.5f, 53f, 32.4f, 47.6f, 34.1f, 42.6f, 41f, 44.4f, region = BodyRegion.CHEST),
+        Part(24.9f, 52.2f, 28.2f, 48f, 30.6f, 49.6f, 30.3f, 57f, 27.8f, 66f, 25f, 68f, 22.6f, 64f, 22.9f, 57f, region = BodyRegion.BICEPS),
+        Part(21.3f, 50.2f, 23.7f, 53f, 21.8f, 61f, 21.4f, 66.8f, 18.8f, 66.4f, 19.8f, 58f, region = BodyRegion.TRICEPS),
+        Part(33.4f, 51f, 37f, 54.4f, 41.8f, 56.4f, 41.8f, 60.5f, 35.4f, 58.6f, region = BodyRegion.OBLIQUES),
+        Part(35.8f, 60f, 41.8f, 62f, 41.8f, 72f, 37.9f, 74f, 37.6f, 69f, region = BodyRegion.OBLIQUES),
+        Part(38f, 75.2f, 41.8f, 73.2f, 42.2f, 85f, 43.4f, 93f, 39.5f, 93f, 36f, 88f, 37.9f, 81f, region = BodyRegion.OBLIQUES),
+        // Пресс кубиками: три ряда и низ
+        Part(43.2f, 57f, 49.3f, 54.6f, 49.3f, 63f, 43f, 63.9f, region = BodyRegion.ABS),
+        Part(43f, 65f, 49.3f, 64.1f, 49.3f, 71.6f, 43f, 72.2f, region = BodyRegion.ABS),
+        Part(43f, 73.3f, 49.3f, 72.7f, 49.3f, 80.4f, 43.3f, 80.8f, region = BodyRegion.ABS),
+        Part(43.4f, 81.9f, 49.3f, 81.5f, 49.3f, 102f, 46.4f, 97f, 44.4f, 91f, region = BodyRegion.ABS),
+        // Бедро: наружная, прямая и внутренняя головки
+        Part(34.2f, 96.5f, 37.2f, 101f, 35.5f, 113f, 36.2f, 128f, 38.4f, 140f, 35.4f, 143f, 32.8f, 132f, 31.7f, 118f, 32f, 107f, region = BodyRegion.QUADS),
+        Part(38.4f, 100f, 42.8f, 106.5f, 44.3f, 118f, 43f, 133f, 40f, 139.5f, 37.4f, 128f, 36.7f, 113f, region = BodyRegion.QUADS),
+        Part(45.3f, 121f, 46.6f, 131f, 46f, 140f, 44.2f, 146f, 41.3f, 144f, 41f, 140.4f, 44.1f, 133.6f, region = BodyRegion.QUADS),
+        Part(43.4f, 104.5f, 49.1f, 109.6f, 48.8f, 119f, 47.3f, 129f, 45.6f, 118f, region = BodyRegion.ADDUCTORS),
+        Part(36f, 145f, 40.2f, 141.6f, 43.4f, 147.6f, 42.4f, 152.6f, 38f, 153.6f, 35.5f, 150f),
+        Part(34.3f, 153f, 37.3f, 155.5f, 38f, 168f, 37.4f, 182f, 35f, 175f, 33.6f, 164f, region = BodyRegion.CALVES),
+        Part(42.8f, 154.4f, 45.2f, 157.5f, 44.7f, 168f, 42.3f, 179f, 41f, 170f, 41.2f, 160f, region = BodyRegion.CALVES),
+        Part(38.4f, 155.5f, 40.2f, 155.5f, 39.9f, 170f, 41.8f, 187f, 38.2f, 187f, 39f, 170f),
+        Part(37f, 189f, 41.8f, 189f, 43f, 194.2f, 42.4f, 198f, 35.8f, 198f, 34.6f, 195f),
+    ),
+)
+
+private val back = shapes(
+    arms + listOf(
+        Part(50f, 3f, 45f, 4.4f, 42.5f, 8.8f, 43f, 14.5f, 45.4f, 19.6f, 54.6f, 19.6f, 57f, 14.5f, 57.5f, 8.8f, 55f, 4.4f, pair = false),
+        // Трапеция: верх и клин к пояснице
+        Part(49.5f, 20.8f, 46f, 21f, 45.6f, 26.6f, 38.5f, 30.6f, 32.8f, 32.6f, 38f, 36.4f, 44f, 38.8f, 49.5f, 39.8f, region = BodyRegion.TRAPS),
+        Part(49.5f, 41f, 44.2f, 40f, 41.2f, 38.9f, 44f, 48f, 47.3f, 57f, 49.5f, 64f, region = BodyRegion.TRAPS),
+        Part(31.4f, 33.4f, 36.6f, 36.8f, 33.4f, 41.4f, 28.4f, 45f, 24.5f, 50.6f, 21.7f, 47f, 22f, 41f, 25.2f, 35.7f, region = BodyRegion.SHOULDERS),
+        // Лопатка и крыло широчайшей
+        Part(37.6f, 37.5f, 40f, 39.4f, 42.9f, 48.2f, 38f, 47.6f, 32.4f, 47f, 34.2f, 42.2f, region = BodyRegion.UPPER_BACK),
+        Part(32.6f, 48.2f, 38f, 48.8f, 43.4f, 49.5f, 46.4f, 58f, 48.6f, 65f, 45.4f, 73f, 41.4f, 80f, 38f, 83.5f, 38f, 71f, 34.8f, 59f, region = BodyRegion.UPPER_BACK),
+        Part(49.4f, 66.5f, 49.4f, 94f, 44.6f, 92f, 38.6f, 85.4f, 42.5f, 80.8f, 46.5f, 73.6f, region = BodyRegion.LOWER_BACK),
+        Part(21.3f, 49.6f, 24.6f, 52.2f, 24.5f, 60f, 23.6f, 67f, 20.2f, 67f, 18.8f, 64.5f, 20f, 57f, region = BodyRegion.TRICEPS),
+        Part(25.8f, 51.6f, 29.2f, 46.6f, 31.3f, 48.8f, 30.1f, 57f, 27.6f, 65.6f, 24.8f, 67f, 25.7f, 60f, region = BodyRegion.TRICEPS),
+        Part(49.4f, 95.4f, 49.4f, 110f, 45f, 114.4f, 38f, 114f, 33f, 109f, 32.8f, 101f, 35.4f, 93f, 38.4f, 87f, 44.2f, 93.4f, region = BodyRegion.GLUTES),
+        // Бицепс бедра: наружная и внутренняя половины
+        Part(32.2f, 110.5f, 37.5f, 115.2f, 40.3f, 115.6f, 40.2f, 130f, 38.6f, 143f, 35.4f, 146.4f, 33.2f, 133f, 31.7f, 121f, region = BodyRegion.HAMSTRINGS),
+        Part(41.6f, 115.7f, 45.4f, 115.6f, 49f, 112.4f, 48.2f, 126f, 46f, 138f, 44.8f, 146.4f, 41.6f, 142f, 41.4f, 130f, region = BodyRegion.HAMSTRINGS),
+        Part(34.5f, 149.4f, 39.4f, 146.6f, 39.7f, 160f, 38.8f, 171f, 36f, 173f, 33.6f, 162f, region = BodyRegion.CALVES),
+        Part(40.8f, 146.6f, 44.8f, 149.4f, 45.5f, 158f, 44.5f, 169f, 41.6f, 173f, 40.4f, 165f, region = BodyRegion.CALVES),
+        Part(37.2f, 174.4f, 39.2f, 172.6f, 42.2f, 174.4f, 41.8f, 188f, 37.2f, 188f),
+        Part(37.2f, 189.4f, 41.8f, 189.4f, 42.4f, 197.6f, 36.4f, 197.6f),
+    ),
 )
 
 private val Idle = Color(0xFF363A41)
-private val Silhouette = Color(0xFF262A30)
-private val Seam = Color(0xFF14171A)
+/** Голова, кисти, колени — не мышцы: темнее незанятой. */
+private val Armor = Color(0xFF2C3036)
+private val Silhouette = Color(0xFF15181C)
+private val Seam = Color(0xFF0C0E10)
 
 /** Шкала нагрузки — как оценки подхода: мало — синий, средне — зелёный, дальше жёлтый, больше всего — красный. */
 private val scale = listOf(
@@ -263,37 +307,53 @@ private fun BodyGroup.whole() = when (this) {
 }
 
 @Composable
-private fun Figure(parts: List<Part>, load: (BodyRegion) -> Double, selected: BodyRegion?, onTap: (BodyRegion?) -> Unit, modifier: Modifier) {
-    val shapes = remember(parts) { parts.flatMap { p -> listOfNotNull(Triple(p, false, p.path(false)), if (p.pair) Triple(p, true, p.path(true)) else null) } }
+private fun Figure(shapes: List<Shape>, load: (BodyRegion) -> Double, selected: BodyRegion?, onTap: (BodyRegion?) -> Unit, modifier: Modifier) {
     val tap by rememberUpdatedState(onTap)
-    Canvas(
-        modifier.pointerInput(parts) {
+    Spacer(
+        modifier.pointerInput(shapes) {
             detectTapGestures { o ->
                 val k = size.width / 100f
                 val x = o.x / k
                 val y = o.y / k
-                val muscles = shapes.filter { it.first.region != null }
+                val muscles = shapes.filter { it.part.region != null }
                 // Мимо мышцы на пару единиц — всё равно она: на телефоне кубик пресса шириной с полпальца
-                val hit = muscles.lastOrNull { (p, m) -> p.contains(x, y, m) }
-                    ?: muscles.map { it to it.third.getBounds().inflate(2.5f) }.filter { it.second.contains(Offset(x, y)) }
+                val hit = muscles.lastOrNull { it.contains(x, y) }
+                    ?: muscles.map { it to it.path.getBounds().inflate(2.5f) }.filter { it.second.contains(Offset(x, y)) }
                         .minByOrNull { (it.second.center - Offset(x, y)).getDistance() }?.first
-                tap(hit?.first?.region)
+                tap(hit?.part?.region)
+            }
+        }.drawWithCache {
+            // Граней сотни, а экран при прокрутке перерисовывается каждый кадр — фигура рисуется раз, в картинку
+            val image = ImageBitmap(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1))
+            val k = size.width / 100f
+            CanvasDrawScope().draw(this, layoutDirection, Canvas(image), size) {
+                scale(k, k, pivot = Offset.Zero) { figure(shapes, load) }
+            }
+            val outline = shapes.filter { selected != null && it.part.region == selected }
+            onDrawBehind {
+                drawImage(image)
+                scale(k, k, pivot = Offset.Zero) { outline.forEach { drawPath(it.path, C.Text, style = Stroke(1.2f, join = StrokeJoin.Round)) } }
             }
         },
-    ) {
-        val k = size.width / 100f
-        scale(k, k, pivot = Offset.Zero) {
-            shapes.forEach { (part, _, path) ->
-                val region = part.region
-                if (region == null) {
-                    drawPath(path, Silhouette)
-                } else {
-                    drawPath(path, loadColor(load(region)))
-                    drawPath(path, Seam, style = Stroke(0.9f))
-                }
-            }
-            if (selected != null) shapes.filter { it.first.region == selected }.forEach { drawPath(it.third, C.Text, style = Stroke(1.4f)) }
+    )
+}
+
+private val figureRim = Brush.linearGradient(
+    0f to Color(0xFFC9CFD6), 0.3f to Color(0xFF646B74), 0.6f to Color(0xFF3A4047), 0.85f to Color(0xFF8B929B), 1f to Color(0xFF454B53),
+    start = Offset(10f, 0f), end = Offset(90f, 200f),
+)
+
+private fun DrawScope.figure(shapes: List<Shape>, load: (BodyRegion) -> Double) {
+    // Кромка — обводка всех частей силуэта под общей заливкой: внутренние стыки она закрывает
+    silhouette.forEach { drawPath(it.path, figureRim, style = Stroke(1.5f, join = StrokeJoin.Round)) }
+    silhouette.forEach { drawPath(it.path, Silhouette) }
+    shapes.forEach { s ->
+        val color = s.part.region?.let { loadColor(load(it)) } ?: Armor
+        drawPath(s.path, color)
+        s.facets.forEach { (facet, light) ->
+            drawPath(facet, if (light > 0) lerp(color, Color.White, 0.24f * light) else lerp(color, Color.Black, -0.36f * light))
         }
+        drawPath(s.path, Seam, style = Stroke(0.6f, join = StrokeJoin.Round))
     }
 }
 
@@ -519,12 +579,9 @@ fun LineChart(
                     drawText(text, topLeft = Offset(g.left - text.size.width - 6.dp.toPx(), g.y(value) - text.size.height / 2))
                 }
             if (ordered.size > 1) {
-                val path = Path().apply {
-                    ordered.forEachIndexed { i, point ->
-                        val p = g.position(point).let { if (line == null) it else Offset(it.x, g.y(line[i].coerceIn(g.low, g.high))) }
-                        if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y)
-                    }
-                }
+                val path = curve(ordered.mapIndexed { i, point ->
+                    g.position(point).let { if (line == null) it else Offset(it.x, g.y(line[i].coerceIn(g.low, g.high))) }
+                })
                 drawPath(path, C.Lime, style = Stroke((if (line == null) 2 else 3).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
             val dot = if (line == null) C.Lime else Dot
@@ -551,9 +608,47 @@ fun WeightChart(points: List<Measurement>, smooth: List<Double>, modifier: Modif
     points.map { ChartPoint(it.measuredAt, it.value, it.workoutId != null) }, "кг", modifier, "График: Вес", smooth,
 )
 
+/**
+ * Скруглённая линия через все точки — монотонный кубический сплайн: между соседними точками не
+ * выходит за их значения, поэтому не рисует пиков и провалов, которых в замерах не было.
+ */
+internal fun curve(points: List<Offset>): Path = Path().apply {
+    val p = points.filterIndexed { i, o -> i == 0 || o.x > points[i - 1].x }
+    if (p.isEmpty()) return@apply
+    moveTo(p[0].x, p[0].y)
+    if (p.size == 1) return@apply
+    val slopes = List(p.size - 1) { (p[it + 1].y - p[it].y) / (p[it + 1].x - p[it].x) }
+    val tangents = p.indices.map { i ->
+        val a = slopes.getOrElse(i - 1) { slopes.first() }
+        val b = slopes.getOrElse(i) { slopes.last() }
+        // Среднее гармоническое; на вершине и впадине касательная горизонтальна
+        if (a * b <= 0) 0f else 2 * a * b / (a + b)
+    }
+    for (i in slopes.indices) {
+        val h = (p[i + 1].x - p[i].x) / 3
+        cubicTo(p[i].x + h, p[i].y + tangents[i] * h, p[i + 1].x - h, p[i + 1].y - tangents[i + 1] * h, p[i + 1].x, p[i + 1].y)
+    }
+}
+
 private val Dot = Color(0xFF8D97A3)
 
-/** Ход замера в строке: серая ломаная, последняя точка — лайм. Точки — через равные шаги. */
+/** Точки рисуются, а не пишутся знаками ● ○: в шрифте веб-версии их нет. */
+@Composable
+fun WeightLegend(modifier: Modifier = Modifier) = Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+    @Composable
+    fun dot(filled: Boolean) = Spacer(
+        Modifier.padding(end = 5.dp).size(8.dp).drawBehind {
+            val s = 1.5.dp.toPx()
+            if (filled) drawCircle(Dot) else drawCircle(Dot, (size.minDimension - s) / 2, style = Stroke(s))
+        },
+    )
+    dot(true)
+    Txt("после тренировки", T.small, Modifier.padding(end = 10.dp))
+    dot(false)
+    Txt("отдельно, линия — сглаженный", T.small)
+}
+
+/** Ход замера в строке: серая кривая, последняя точка — лайм. Точки — через равные шаги. */
 @Composable
 fun Sparkline(values: List<Double>, modifier: Modifier) = Canvas(modifier) {
     val low = values.min()
@@ -563,8 +658,8 @@ fun Sparkline(values: List<Double>, modifier: Modifier) = Canvas(modifier) {
         pad + (size.width - 2 * pad) * i / (values.size - 1).coerceAtLeast(1),
         size.height - pad - ((size.height - 2 * pad) * ((values[i] - low) / span)).toFloat(),
     )
-    val path = Path().apply { values.indices.forEach { i -> at(i).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } } }
-    drawPath(path, Dot, style = Stroke(2.dp.toPx(), join = StrokeJoin.Round))
+    val path = curve(values.indices.map(::at))
+    drawPath(path, Dot, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     drawCircle(C.Lime, 3.dp.toPx(), at(values.lastIndex))
 }
 
