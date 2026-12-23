@@ -4,10 +4,16 @@ import { Phone, key, url } from '../lib.js';
 
 test('таймер стартует с пресета, секундомер тикает и останавливается при сбросе', async ({ page }) => {
   await page.addInitScript(() => {
-    const start = OscillatorNode.prototype.start;
-    window.stopwatchPitches = [];
-    OscillatorNode.prototype.start = function (...args) {
-      if ([1100, 1600].includes(this.frequency.value)) window.stopwatchPitches.push(this.frequency.value);
+    const start = AudioBufferSourceNode.prototype.start;
+    const buffers = [];
+    window.stopwatchTicks = [];
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      // Тик и так — разные записи по 0,12 с: номер записи в порядке появления
+      const d = this.buffer.duration;
+      if (d > 0.1 && d < 0.2) {
+        if (!buffers.includes(this.buffer)) buffers.push(this.buffer);
+        window.stopwatchTicks.push(buffers.indexOf(this.buffer));
+      }
       return start.apply(this, args);
     };
   });
@@ -38,28 +44,27 @@ test('таймер стартует с пресета, секундомер ти
   await phone.press('Секундомер');
   await phone.press('Старт');
   await phone.see('0:02');
-  const pitches = () => page.evaluate(() => window.stopwatchPitches);
-  await expect.poll(async () => (await pitches()).slice(0, 2)).toEqual([1100, 1600]);
+  const ticks = () => page.evaluate(() => window.stopwatchTicks);
+  await expect.poll(async () => (await ticks()).slice(0, 2)).toEqual([0, 1]);
   await phone.press('Сброс');
   await phone.see('0:00');
   await expect(phone.button('Старт')).toBeVisible();
   // Сброс мог прийтись уже на третью секунду: важно, что после него щелчков нет
-  const before = await pitches();
+  const before = await ticks();
   await page.waitForTimeout(2100);
-  expect(await pitches()).toEqual(before);
+  expect(await ticks()).toEqual(before);
 });
 
-test('секундомер звенит на 15-й секунде вместо тика', async ({ page }) => {
+test('секундомер отмечает 15 и 30 секунд своими звуками вместо тика', async ({ page }) => {
   await page.addInitScript(() => {
     window.sounds = [];
-    for (const [type, name] of [[OscillatorNode, 'тик'], [AudioBufferSourceNode, 'звон']]) {
-      const start = type.prototype.start;
-      type.prototype.start = function (...args) {
-        // Тик — 25 мс, звон — полсекунды; пустой буфер, которым страница разблокирует звук, не в счёт
-        if (name === 'тик' ? [1100, 1600].includes(this.frequency.value) : this.buffer.duration > 0.1) window.sounds.push(name);
-        return start.apply(this, args);
-      };
-    }
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      // Тик — 0,12 с, зиппо — 0,35, звонок — 0,9; пустой буфер, которым страница разблокирует звук, не в счёт
+      const d = this.buffer.duration;
+      if (d > 0.1) window.sounds.push(d < 0.2 ? 'тик' : d < 0.5 ? 'зиппо' : d < 1 ? 'звонок' : 'другое');
+      return start.apply(this, args);
+    };
   });
   const data = await backFixture(url(), key());
   const phone = new Phone(page);
@@ -71,15 +76,16 @@ test('секундомер звенит на 15-й секунде вместо �
   await phone.press('Таймер и секундомер');
   await phone.press('Секундомер');
   await phone.press('Старт');
-  await expect.poll(() => page.evaluate(() => window.sounds.filter(s => s === 'тик').length), { timeout: 40_000 }).toBeGreaterThanOrEqual(15);
+  await expect.poll(() => page.evaluate(() => window.sounds.includes('звонок')), { timeout: 60_000 }).toBe(true);
   const sounds = await page.evaluate(() => window.sounds);
-  expect(sounds.filter(s => s === 'звон')).toHaveLength(1);
-  // Под нагрузкой тики могут склеиться, но звон не раньше начала и не после 15-го
-  expect(sounds.indexOf('звон')).toBeGreaterThan(5);
-  expect(sounds.indexOf('звон')).toBeLessThanOrEqual(14);
+  expect(sounds.filter(s => s !== 'тик')).toEqual(['зиппо', 'звонок']);
+  // Под нагрузкой тики могут склеиться, но отметка не раньше начала и не позже своей секунды
+  expect(sounds.indexOf('зиппо')).toBeGreaterThan(5);
+  expect(sounds.indexOf('зиппо')).toBeLessThanOrEqual(14);
+  expect(sounds.indexOf('звонок')).toBeLessThanOrEqual(29);
 });
 
-test('в конце таймера один раз звучит звон', async ({ page }) => {
+test('в конце таймера один раз звучит затвор', async ({ page }) => {
   await page.addInitScript(() => {
     const start = AudioBufferSourceNode.prototype.start;
     window.signals = [];
@@ -106,7 +112,11 @@ test('в конце таймера один раз звучит звон', async
   await phone.see('Заново');
   const signals = await page.evaluate(() => window.signals);
   expect(signals).toHaveLength(1);
-  expect(signals[0].seconds).toBeCloseTo(0.5, 2);
-  expect(signals[0].peak).toBeCloseTo(0.95, 2);
+  expect(signals[0].seconds).toBeCloseTo(1.4, 2);
+  expect(signals[0].peak).toBeGreaterThan(0.5);
   expect(signals[0].state).toBe('running');
+  // Запись выбирается случайно: остальные должны хотя бы лежать на сервере
+  for (const clip of ['shotgun', 'carbine', 'garand', 'tick', 'tock', 'zippo', 'bell', 'sword']) {
+    expect((await page.request.get(`${url()}/signal/${clip}.wav`)).headers()['content-type']).toContain('audio');
+  }
 });

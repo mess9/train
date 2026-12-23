@@ -94,32 +94,17 @@
         } catch (e) {}
       }
       ['pointerdown', 'touchend', 'keydown'].forEach(t => window.addEventListener(t, unlockAudio, { capture: true, passive: true }));
-      // Сигнал таймера: сэмплы (Float32Array) считает общий код, Signal.kt
-      function beep(samples, rate) {
+      // Звуки таймера и секундомера: записи из signal/. Они уже в кэше service worker, играют и без сети
+      const clips = {};
+      async function playClip(url) {
         if (!audio) return;
         try {
+          clips[url] = clips[url] || await audio.decodeAudioData(await (await fetch(url)).arrayBuffer());
           if (audio.state === 'suspended') audio.resume();
-          const buffer = audio.createBuffer(1, samples.length, rate);
-          buffer.copyToChannel(samples, 0);
           const src = audio.createBufferSource();
-          src.buffer = buffer;
+          src.buffer = clips[url];
           src.connect(audio.destination);
           src.start();
-        } catch (e) {}
-      }
-
-      // Короткие щелчки разной высоты на крайних точках маятника.
-      function stopwatchTick(high) {
-        if (audio?.state !== 'running') return;
-        try {
-          const t = audio.currentTime;
-          const o = audio.createOscillator(), g = audio.createGain();
-          o.frequency.value = high ? 1600 : 1100;
-          g.gain.setValueAtTime(0.22, t);
-          g.gain.exponentialRampToValueAtTime(0.001, t + 0.025);
-          o.connect(g).connect(audio.destination);
-          o.start(t);
-          o.stop(t + 0.025);
         } catch (e) {}
       }
 
@@ -204,7 +189,7 @@
       function takeDate() { const d = date; date = ''; return d; }
 
       return {
-        lock: '?', wake, showGif, hideGif, beep, stopwatchTick, keyboard,
+        lock: '?', wake, showGif, hideGif, playClip, keyboard,
         pickPhoto, usePhoto, photoReset, get photo() { return photo; }, pickDate, takeDate,
       };
     })();

@@ -129,7 +129,7 @@ private suspend fun signalAt(app: AppState, at: Instant?) {
     delay(left)
     // Настройку читаем в момент сигнала: выключил во время отдыха — не вибрирует
     if (app.vibration) buzz()
-    beep()
+    beep(Signal.finish.random())
 }
 
 @Composable

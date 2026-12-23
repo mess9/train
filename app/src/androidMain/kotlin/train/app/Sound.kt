@@ -3,22 +3,25 @@ package train.app
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
-import kotlin.math.PI
-import kotlin.math.pow
-import kotlin.math.sin
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
-/** Звуки таймера и секундомера: сигнал — [Signal], общий с PWA, тик — короткий синус, как в index.html. */
+/** Звуки таймера и секундомера: записи [Signal], общие с PWA. */
 internal object Sound {
     private const val RATE = Signal.RATE
 
-    private val tick by lazy { renderTick(1600) }
-    private val tock by lazy { renderTick(1100) }
+    private val clips = mutableMapOf<String, ShortArray>()
 
-    fun beep() = play(Signal.pcm)
+    fun play(name: String) {
+        runCatching { clips.getOrPut(name) { load(name) } }.onSuccess { play(it) }
+    }
 
-    fun stopwatchTick(high: Boolean) = play(if (high) tick else tock)
-
-    fun stopwatchRing() = play(Signal.quarter)
+    /** WAV из ресурсов: после заголовка в 44 байта — готовые сэмплы. */
+    private fun load(clip: String): ShortArray {
+        val bytes = checkNotNull(Sound::class.java.getResourceAsStream("/signal/$clip.wav")) { "нет записи $clip" }.use { it.readBytes() }
+        val samples = ByteBuffer.wrap(bytes, 44, bytes.size - 44).slice().order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+        return ShortArray(samples.remaining()).also(samples::get)
+    }
 
     private fun play(data: ShortArray) {
         runCatching {
@@ -34,11 +37,4 @@ internal object Sound {
             AndroidHost.main.postDelayed({ track.release() }, data.size * 1000L / RATE + 300)
         }
     }
-
-    private fun renderTick(pitch: Int): ShortArray =
-        ShortArray(RATE * 25 / 1000) { i ->
-            val t = i.toDouble() / RATE
-            val gain = 0.22 * (0.001 / 0.22).pow(t / 0.025)
-            (sin(2 * PI * pitch * t) * gain * Short.MAX_VALUE).toInt().toShort()
-        }
 }

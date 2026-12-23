@@ -204,9 +204,10 @@ private fun Stopwatch(app: AppState) {
             }
             if (start == null && returning == null) break
             val next = t.stopwatchMs(frame) / 1000
-            // При пропуске кадров звучит один щелчок на текущей секунде.
+            // При пропуске кадров звучит один звук: отметка четверти, если она пройдена, иначе текущая секунда.
             if (start != null && next > second) {
-                if (next / 15 > second / 15) stopwatchRing() else stopwatchTick(high = next % 2 == 0L)
+                val quarter = next / 15 * 15
+                beep(Signal.stopwatch(if (quarter > second) quarter else next))
             }
             second = next
             if (returning != reset) break
