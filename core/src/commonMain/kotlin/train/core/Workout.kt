@@ -157,8 +157,9 @@ data class SetFact(
 
 /**
  * Объём подхода, кг: (вес × снарядов + собственный вес × доля) × повторы, ×2 если «на сторону».
- * Доп. вес — как вес одного снаряда. `null` — объём неизвестен, а не ноль: нет повторов или веса,
- * доля задана, а собственного веса нет, или считать нечего (повторы без веса и без доли).
+ * Доп. вес — как вес одного снаряда. Взвешиваний нет совсем ([bodyweightFor]) — собственный вес
+ * считается нулём: его спросит и запишет агент. `null` — объём неизвестен, а не ноль: нет повторов
+ * или веса снаряда, или считать нечего (повторы без веса и без доли).
  * Подходы на время объёма не имеют — они во времени под нагрузкой.
  */
 fun SetFact.volume(exercise: Exercise?, bodyweight: Double?): Double? {
@@ -168,9 +169,9 @@ fun SetFact.volume(exercise: Exercise?, bodyweight: Double?): Double? {
         RecordType.REPS -> extraWeight ?: 0.0
         RecordType.TIME, RecordType.WEIGHT_TIME -> return null
     }
-    val factor = exercise?.bodyweightFactor
-    val body = if (factor == null) 0.0 else (bodyweight ?: return null) * factor
-    if (external + body == 0.0) return null
+    val share = exercise?.bodyweightShare
+    if (share == null && external == 0.0) return null
+    val body = (bodyweight ?: 0.0) * (share ?: 0.0)
     return (external + body) * r * sides
 }
 
@@ -181,11 +182,14 @@ fun SetFact.volume(exercise: Exercise?, bodyweight: Double?): Double? {
  */
 fun SetFact.hasVolume(exercise: Exercise?): Boolean = when (recordType) {
     RecordType.WEIGHT_REPS -> true
-    RecordType.REPS -> (extraWeight ?: 0.0) > 0.0 || exercise?.bodyweightFactor != null
+    RecordType.REPS -> (extraWeight ?: 0.0) > 0.0 || exercise?.bodyweightShare != null
     RecordType.TIME, RecordType.WEIGHT_TIME -> false
 }
 
 /** Время подхода под нагрузкой, с; «на сторону» — на обе. */
 val SetFact.timeUnderLoad: Int? get() = if (recordType.usesSeconds) seconds?.let { it * sides } else null
+
+/** Доля 0 — то же, что не задана: снять её через API можно только нулём. */
+private val Exercise.bodyweightShare get() = bodyweightFactor?.takeIf { it > 0 }
 
 private val SetFact.sides get() = if (perSide) 2 else 1

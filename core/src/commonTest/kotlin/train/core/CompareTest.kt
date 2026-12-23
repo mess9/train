@@ -84,14 +84,14 @@ class CompareTest {
     }
 
     @Test
-    fun unknownVolumeIsNotZero() {
+    fun withoutWeighingBodyweightIsZero() {
         val pullUp = exercise("Подтягивания", type = RecordType.REPS, bodyweightFactor = 1.0)
         val pull = item(pullUp, TargetSet(repsMax = 8))
         val wk = workout(block(pull))
-        // Замера веса нет — объём подтягиваний неизвестен, но подход засчитан
+        // Взвешиваний нет — собственный вес ноль, без сноски; подход засчитан
         val r = compare(wk, listOf(wk.fact(pull, 1, reps = 8)), mapOf(pullUp.id to pullUp))
         assertEquals(0.0, r.totals.volumeKg)
-        assertEquals(1, r.totals.volumeUnknownSets)
+        assertEquals(0, r.totals.volumeUnknownSets)
         assertNull(r.totals.paceSecPerKg)
         assertEquals(1, r.totals.workSets)
     }
@@ -108,8 +108,7 @@ class CompareTest {
         val withWeight = compare(wk, sets, listOf(rope, pullUp).associateBy { it.id }, bodyweight = 60.0).totals
         assertEquals(60.0 * 8, withWeight.volumeKg)
         assertEquals(0, withWeight.volumeUnknownSets)
-        // Без взвешивания неизвестны только подтягивания
-        assertEquals(1, compare(wk, sets, listOf(rope, pullUp).associateBy { it.id }).totals.volumeUnknownSets)
+        assertEquals(0, compare(wk, sets, listOf(rope, pullUp).associateBy { it.id }).totals.volumeUnknownSets)
     }
 
     @Test

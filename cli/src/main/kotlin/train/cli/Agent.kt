@@ -16,6 +16,7 @@ import kotlinx.datetime.minus
 import kotlinx.datetime.todayIn
 import train.client.ApiClient
 import train.core.AGENT_TEXT_LEGEND
+import train.core.BODYWEIGHT
 import train.core.BlockRole
 import train.core.Comparison
 import train.core.HealthExclusionCreate
@@ -222,6 +223,7 @@ class BriefCmd : ApiCommand("brief", "Сводка для агента пере�
         val today = today()
         val since = today.minus(DatePeriod(days = days - 1))
         val profile = api.profile()
+        val weight = api.measurements(BODYWEIGHT).maxByOrNull { it.measuredAt }
         val plans = api.plans(from = today.minus(DatePeriod(days = 7)))
         val entries = (api.journal(active = true) + api.journal(from = since))
             .distinctBy { it.id }.sortedWith(compareByDescending<JournalEntry> { it.date }.thenByDescending { it.createdAt })
@@ -249,6 +251,8 @@ class BriefCmd : ApiCommand("brief", "Сводка для агента пере�
             "## легенда" to AGENT_TEXT_LEGEND,
             "## профиль\n> правила и ответы владельца — главнее привычек тренера; правка — profile get → profile put" to listOfNotNull(
                 profile.heightCm?.let { "рост ${it.toInt()} см" },
+                weight?.let { "вес тела ${it.value} кг" }
+                    ?: "вес тела неизвестен, в объёме он ноль — спроси владельца, хотя бы примерный, и запиши: gym measure add weight <кг>",
                 profile.equipment?.let { "оборудование: $it" },
                 profile.gear?.takeIf { it.handles.isNotEmpty() }?.let { "гантели (фактический вес, `gym dumbbell …`):\n${it.toText()}" },
                 profile.baskets?.takeIf { it.isNotEmpty() }?.let { bs ->

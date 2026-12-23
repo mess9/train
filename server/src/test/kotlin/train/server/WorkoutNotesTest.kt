@@ -12,11 +12,17 @@ import org.junit.jupiter.api.Test
 import train.core.ApiError
 import train.core.BODYWEIGHT
 import train.core.Comparison
+import train.core.Exercise
+import train.core.ExerciseCreate
 import train.core.Measurement
 import train.core.Profile
+import train.core.RecordType
+import train.core.Records
+import train.core.Stats
 import train.core.SyncPut
 import train.core.Workout
 import train.core.WorkoutDetail
+import train.core.WorkoutVolume
 import train.core.newId
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -143,6 +149,28 @@ class WorkoutNotesTest {
         api.put<_, Measurement>("/api/measurements/${after.id}", SyncPut(after.copy(deleted = true), 1, newId()))
         assertEquals(listOf(waist.id), api.get<WorkoutDetail>("/api/workouts/${w.id}").measurements.map { it.id })
         assertEquals(80.0, api.get<Comparison>("/api/workouts/${w.id}/compare").bodyweightKg)
+    }
+
+    /** Взвешивание только позже тренировки: объём приблизительный, а не неизвестный — и везде один. */
+    @Test
+    fun laterWeighingCountsInVolume() {
+        val api = users.newApi()
+        val pushUp = api.post<ExerciseCreate, Exercise>(
+            "/api/exercises", ExerciseCreate(nameRu = "Отжимания", recordType = RecordType.REPS, bodyweightFactor = 0.5),
+        )
+        val w = api.startFrom(api.plan(pushUp), pushUp, startedAt = Clock.System.now() - 5.days)
+        api.putSet(api.fact(w, 1).copy(recordType = RecordType.REPS, weight = null, reps = 20), baseRev = 0)
+        val m = Measurement(newId(), BODYWEIGHT, 80.0, "kg", Clock.System.now() - 1.days)
+        api.put<_, Measurement>("/api/measurements/${m.id}", SyncPut(m, 0, newId()))
+
+        val c = api.get<Comparison>("/api/workouts/${w.id}/compare")
+        val day = c.date!!
+        assertEquals(800.0, c.totals.volumeKg)
+        assertEquals(0, c.totals.volumeUnknownSets)
+        // Конец периода — день тренировки, взвешивание за ним
+        assertEquals(listOf(WorkoutVolume(w.id, 800.0)), api.get<List<WorkoutVolume>>("/api/stats/volumes?from=$day&to=$day"))
+        assertEquals(800.0, api.get<Stats>("/api/stats?from=$day&to=$day").volumeKg)
+        assertEquals(800.0, api.get<Records>("/api/records").volume?.volumeKg)
     }
 
     /** Ссылка на чужую тренировку не сохраняется: замер остаётся сам по себе. */

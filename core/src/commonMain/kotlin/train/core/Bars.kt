@@ -52,7 +52,6 @@ fun workoutBars(
     measurements: List<Measurement> = emptyList(),
     ids: Set<Uuid>? = null,
 ): List<WorkoutBars> {
-    val firstWeight = measurements.filter { it.type == BODYWEIGHT && !it.deleted }.minByOrNull { it.measuredAt }?.value
     val byWorkout = sets.filter { it.done && !it.deleted }.groupBy { it.workoutId }
     val volumes = workoutVolumes(workouts, sets, exercises, measurements).associate { it.workoutId to it.volumeKg }
     var best = Records()
@@ -62,7 +61,7 @@ fun workoutBars(
         val done = byWorkout[w.id].orEmpty().sortedWith(compareBy({ it.doneAt }, { it.setNo }))
         val kg = volumes[w.id] ?: 0.0
         if (ids == null || w.id in ids) {
-            val shares = setShares(done, exercises, bodyweightFor(w, measurements) ?: firstWeight, best)
+            val shares = setShares(done, exercises, bodyweightFor(w, measurements), best)
             out += WorkoutBars(
                 w.id,
                 done.groupBy { it.exerciseId }.values.map { facts -> facts.map { SetMark(it.rating, shares[it.id]) } },

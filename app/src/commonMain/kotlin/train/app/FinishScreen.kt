@@ -65,9 +65,9 @@ fun StatTile(label: String, value: String, modifier: Modifier, icon: Icon? = nul
     }
 }
 
-/** Время · объём · подходы из плана. `bodyweight` — с каким весом тела посчитан объём. */
+/** Время · объём · подходы из плана. */
 @Composable
-fun TotalsRow(t: Totals, bodyweight: Double?) {
+fun TotalsRow(t: Totals) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         StatTile("Время", t.durationSec?.let { hms(it.seconds) } ?: "—", Modifier.weight(1f), Icon.Clock)
         StatTile("Объём", thousands(t.volumeKg.roundToLong()) + (if (t.volumeUnknownSets > 0) "*" else "") + " кг", Modifier.weight(1f), Icon.Dumbbell)
@@ -76,7 +76,7 @@ fun TotalsRow(t: Totals, bodyweight: Double?) {
     if (t.volumeUnknownSets > 0) {
         Gap(6.dp)
         val n = "${t.volumeUnknownSets} ${plural(t.volumeUnknownSets, "подхода", "подходов", "подходов")}"
-        Txt(if (bodyweight == null) "* без $n с собственным весом: нет взвешивания" else "* без $n: не записан вес или повторы", T.small)
+        Txt("* без $n: не записан вес или повторы", T.small)
     }
 }
 

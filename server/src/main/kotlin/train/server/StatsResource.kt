@@ -7,7 +7,6 @@ import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import train.core.API_PREFIX
-import train.core.BODYWEIGHT
 import train.core.Stats
 import train.core.WeekSummary
 import train.core.WorkoutBars
@@ -44,11 +43,7 @@ class StatsResource(
             "select * from workout_set where workout_id = any(?) and done and not deleted",
             UuidList(workouts.map { it.id }),
         ) { it.setFact() }
-        // Вес тела для объёма: последнее взвешивание до старта или на самой тренировке (bodyweightFor)
-        val weights = db.list(
-            "select * from measurement where user_id = ? and type = ? and not deleted and measured_at < ? order by measured_at",
-            user.id, BODYWEIGHT, days.end(end),
-        ) { it.measurement() }
+        val weights = store.weighings(user.id)
         return stats(start, end, workouts, sets, store.exercises(user.id, sets.map { it.exerciseId }.toSet()), weights, days.zone)
     }
 
@@ -68,10 +63,7 @@ class StatsResource(
             "select * from workout_set where workout_id = any(?) and done and not deleted",
             UuidList(workouts.map { it.id }),
         ) { it.setFact() }
-        val weights = db.list(
-            "select * from measurement where user_id = ? and type = ? and not deleted and measured_at < ? order by measured_at",
-            user.id, BODYWEIGHT, days.end(end),
-        ) { it.measurement() }
+        val weights = store.weighings(user.id)
         return workoutVolumes(workouts, sets, store.exercises(user.id, sets.map { it.exerciseId }.toSet()), weights)
     }
 
@@ -95,10 +87,7 @@ class StatsResource(
             "select * from workout_set where workout_id = any(?) and done and not deleted",
             UuidList(workouts.map { it.id }),
         ) { it.setFact() }
-        val weights = db.list(
-            "select * from measurement where user_id = ? and type = ? and not deleted and measured_at < ? order by measured_at",
-            user.id, BODYWEIGHT, days.end(end),
-        ) { it.measurement() }
+        val weights = store.weighings(user.id)
         return workoutBars(workouts, sets, store.exercises(user.id, sets.map { it.exerciseId }.toSet()), weights, shown)
     }
 
@@ -123,10 +112,7 @@ class StatsResource(
             "select * from workout_set where workout_id = any(?) and not deleted",
             UuidList(workouts.map { it.id }),
         ) { it.setFact() }
-        val weights = db.list(
-            "select * from measurement where user_id = ? and type = ? and not deleted and measured_at < ? order by measured_at",
-            user.id, BODYWEIGHT, days.end(end),
-        ) { it.measurement() }
+        val weights = store.weighings(user.id)
         return weeks(first, last, workouts, sets, store.exercises(user.id, sets.map { it.exerciseId }.toSet()), weights, days.zone)
     }
 }

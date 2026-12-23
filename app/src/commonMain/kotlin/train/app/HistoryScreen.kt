@@ -212,7 +212,7 @@ private fun HistoryPage(app: AppState, id: Uuid, w: Workout?, c: Comparison?, on
         Txt(app.workoutTitle(w), T.h1, Modifier.padding(top = 2.dp))
         Gap(12.dp)
         if (c != null) {
-            TotalsRow(c.totals, c.bodyweightKg)
+            TotalsRow(c.totals)
             Gap(10.dp)
             OutcomeChips(c)
         } else {

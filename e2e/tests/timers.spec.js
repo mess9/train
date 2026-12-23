@@ -39,10 +39,12 @@ test('таймер стартует с пресета, секундомер ти
   await phone.press('Старт');
   await phone.see('0:02');
   const pitches = () => page.evaluate(() => window.stopwatchPitches);
-  await expect.poll(pitches).toEqual([1100, 1600]);
+  await expect.poll(async () => (await pitches()).slice(0, 2)).toEqual([1100, 1600]);
   await phone.press('Сброс');
   await phone.see('0:00');
   await expect(phone.button('Старт')).toBeVisible();
-  await page.waitForTimeout(1100);
-  expect(await pitches()).toEqual([1100, 1600]);
+  // Сброс мог прийтись уже на третью секунду: важно, что после него щелчков нет
+  const before = await pitches();
+  await page.waitForTimeout(2100);
+  expect(await pitches()).toEqual(before);
 });

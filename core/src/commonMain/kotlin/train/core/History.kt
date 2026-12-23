@@ -106,7 +106,7 @@ fun scoredSet(set: DoneSet, bodyweightFactor: Double?, bodyweight: Double?): Sco
     }
     RecordType.REPS -> set.reps?.let { r ->
         val extra = set.extraWeight ?: 0.0
-        if (bodyweightFactor != null && bodyweight != null)
+        if (bodyweightFactor != null && bodyweightFactor > 0 && bodyweight != null)
             ScoredSet(epley(extra + bodyweight * bodyweightFactor, r), ScoreUnit.ESTIMATED_KG)
         else ScoredSet(r + extra, if (extra == 0.0) ScoreUnit.REPS else ScoreUnit.REPS_PLUS_KG)
     }
@@ -122,8 +122,7 @@ private fun epley(load: Double, reps: Int) = load * (1 + reps / 30.0)
 /**
  * История упражнений [exerciseIds] по сделанным неудалённым подходам неудалённых тренировок:
  * [recent] последних тренировок целиком — или все с [since], если он задан, — остальные — лучшая за месяц. Вес тела тренировки — по
- * [bodyweightFor], до первого взвешивания — первое взвешивание: иначе оценка подтягиваний
- * прыгала бы между формулами.
+ * [bodyweightFor].
  */
 fun history(
     exerciseIds: List<Uuid>,
@@ -138,12 +137,11 @@ fun history(
 ): List<ExerciseHistory> {
     val alive = workouts.filter { !it.deleted }.associateBy { it.id }
     val done = sets.filter { it.done && !it.deleted && it.workoutId in alive }
-    val firstWeight = measurements.filter { it.type == BODYWEIGHT && !it.deleted }.minByOrNull { it.measuredAt }?.value
 
     return exerciseIds.distinct().map { exId ->
         val ex = exercises[exId]
         val sessions = done.filter { it.exerciseId == exId }.groupBy { it.workoutId }
-            .map { (wid, facts) -> session(alive.getValue(wid), facts, ex, measurements, firstWeight, zone) }
+            .map { (wid, facts) -> session(alive.getValue(wid), facts, ex, measurements, zone) }
             .sortedByDescending { alive.getValue(it.workoutId).startedAt }
             .let(::withTrends)
         // Рекорд — в единицах последней оценённой тренировки: секунды с кг × с не сравниваются.
@@ -179,13 +177,12 @@ private fun session(
     facts: List<SetFact>,
     ex: Exercise?,
     measurements: List<Measurement>,
-    firstWeight: Double?,
     zone: TimeZone,
 ): HistorySession {
     val itemIds = facts.map { it.itemId }.toSet()
     val items = w.layout.blocks.flatMap { it.items }.filter { it.id in itemIds }
     val ordered = facts.sortedWith(compareBy<SetFact>({ it.doneAt }, { it.setNo })).map { it.toDone(ex?.id) }
-    val bw = bodyweightFor(w, measurements) ?: firstWeight
+    val bw = bodyweightFor(w, measurements)
     val scored = ordered.mapNotNull { s -> scoredSet(s, ex?.bodyweightFactor, bw)?.let { s to it } }.maxByOrNull { it.second.value }
     return HistorySession(
         workoutId = w.id,
