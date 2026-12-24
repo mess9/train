@@ -49,6 +49,10 @@ import kotlin.math.roundToLong
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 
 // Итог тренировки: одна сводка, сердечки, комментарий, вес и фото — всё к этой тренировке
 
@@ -163,26 +167,47 @@ fun Finish(app: AppState) {
     var text by remember(w.id) { mutableStateOf(w.comment.orEmpty()) }
 
 
+    val bars = rememberFinishBars(app, w, c)
+    val groups = remember(bars) { bars.values.toList() }
+    val motion = rememberFinishMotion(app, w.id, groups)
+    var expanded by rememberSaveable(w.id.toString()) { mutableStateOf(false) }
     Page {
         Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Txt("Тренировка завершена", T.kicker)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Box(Modifier.graphicsLayer {
+                        val t = motion.check
+                        alpha = t
+                        scaleX = if (t < 0.7f) 0.4f + t else 1f + (1f - t) / 3
+                        scaleY = scaleX
+                    }) { Ico(Icon.Check, 16.dp, C.Lime) }
+                    Txt("Тренировка завершена", T.kicker)
+                }
                 Txt(app.workoutTitle(w), ts(23.sp, weight = FontWeight.Bold))
                 Txt(w.startedAt.date().short() + " · " + w.startedAt.clock() + "–" + w.finishedAt!!.clock(), T.meta)
             }
             Btn("Готово", { app.leaveFinished(Screen.Home) })
         }
-        val bars = rememberFinishBars(app, w, c)
-        if (bars.isNotEmpty()) SetBars(bars.values.toList(), Modifier.padding(top = 20.dp).fillMaxWidth().height(92.dp))
-        FinishTotals(c.totals)
+        if (bars.isNotEmpty()) SetBars(groups, Modifier.padding(top = 20.dp).fillMaxWidth().height(92.dp), motion = motion)
+        FinishTotals(c.totals, motion)
         if (c.outcomes().keys.any { it != ItemOutcome.DONE }) {
             Gap(12.dp)
             OutcomeChips(c)
         }
         WorkoutRecords(app, c)
 
-        Section("Упражнения")
-        Surface(Modifier.fillMaxWidth()) {
+        val items = c.blocks.flatMap { it.items }
+        Gap(16.dp)
+        RowLine()
+        Row(Modifier.fillMaxWidth().tap { expanded = !expanded }.padding(vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Txt("Упражнения · ${items.size}", T.strong, Modifier.weight(1f))
+            val rated = items.count { it.liked || it.disliked }
+            Txt(if (rated == 0) "Оценить" else "Оценено $rated из ${items.size}", T.meta)
+            Ico(if (expanded) Icon.Up else Icon.Down, 18.dp)
+        }
+        RowLine()
+        if (expanded) Surface(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
                 val tints = tints(c.blocks.map { it.role })
                 val rows = c.blocks.flatMapIndexed { bi, b -> b.items.map { Triple(b.blockId, tints[bi], it) } }
@@ -243,7 +268,7 @@ private fun rememberFinishBars(app: AppState, w: Workout, c: Comparison): Map<Uu
         val byItem = s.sets.filter { it.done && !it.deleted }.sortedBy { it.setNo }.groupBy { it.itemId }
         c.blocks.flatMap { it.items }.mapNotNull { item ->
             byItem[item.itemId]?.let { sets ->
-                item.itemId to sets.map { SetBar(shares[it.id].barShare(), it.rating.barColor(), cap = it.id in records) }
+                item.itemId to sets.map { SetBar(shares[it.id].barShare(), it.rating.barColor(), cap = it.id in records, rating = it.rating) }
             }
         }.toMap()
     }
@@ -251,18 +276,22 @@ private fun rememberFinishBars(app: AppState, w: Workout, c: Comparison): Map<Uu
 
 /** Время, подходы и объём — строкой, без карточек. */
 @Composable
-private fun FinishTotals(t: Totals) {
+private fun FinishTotals(t: Totals, motion: FinishMotion) {
     Row(Modifier.padding(top = 14.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Total(t.durationSec?.let { minutesText(it / 60) } ?: "—", "время")
-        Total(if (t.setsPlanned > 0) "${t.setsPlanned - t.setsSkipped} из ${t.setsPlanned}" else "${t.setsDone}", "подходы")
-        Total(thousands(t.volumeKg.roundToLong()) + " кг", "объём")
+        Total(motion, t.durationSec?.let { minutesText(it / 60) } ?: "—", "время")
+        Total(motion, if (t.setsPlanned > 0) "${t.setsPlanned - t.setsSkipped} из ${t.setsPlanned}" else "${t.setsDone}", "подходы")
+        Total(motion, thousands(t.volumeKg.roundToLong()) + " кг", "объём")
     }
 }
 
 @Composable
-private fun Total(value: String, label: String) {
+private fun Total(motion: FinishMotion, value: String, label: String) {
     Column {
-        Txt(value, ts(22.sp, weight = FontWeight.Bold), maxLines = 1)
+        val t = motion.light.value
+        val glow = if (t < 0.16f) t / 0.16f else (1f - t) / 0.84f
+        val color = if (t < 0.16f) lerp(C.Faint, Color.White, glow) else lerp(C.Text, Color.White, glow)
+        val shadow = if (glow > 0f) Shadow(Color.White.copy(alpha = glow * 0.85f), blurRadius = 12f) else null
+        Txt(value, ts(22.sp, color, FontWeight.Bold).copy(shadow = shadow), maxLines = 1)
         Txt(label, T.meta)
     }
 }
@@ -357,7 +386,7 @@ fun WorkoutWeight(app: AppState, w: Workout) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         NumField(
             value, { value = it }, Modifier.weight(1f).height(48.dp), decimal = true,
-            placeholder = before?.let { num(it.value) } ?: "кг", style = ts(18.sp, weight = FontWeight.SemiBold), unit = "кг",
+            placeholder = before?.let { num(it.value) } ?: "—", style = ts(18.sp, weight = FontWeight.SemiBold), unit = "кг",
         )
         Btn(
             if (mine != null && parsed == mine.value) "Записан" else if (mine != null) "Исправить" else "Записать",
@@ -370,6 +399,6 @@ fun WorkoutWeight(app: AppState, w: Workout) {
     }
     if (mine == null && before == null) {
         Gap(6.dp)
-        Txt("Взвешиваний ещё не было: подходы с собственным весом не входят в объём", T.small)
+        Txt("Без взвешивания подходы с собственным весом не входят в объём", T.small)
     }
 }

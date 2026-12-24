@@ -137,8 +137,9 @@ private fun DrawScope.spot(color: Color, center: Offset, rx: Float, ry: Float) =
  * на 1 dp. Отклик пальцу ([Haptic.Tick]) — как у [tap]. [held] — залипла: утоплена, пока включена.
  */
 @Composable
-fun Modifier.tactile(base: Color, radius: Dp = 8.dp, enabled: Boolean = true, held: Boolean = false, onClick: () -> Unit): Modifier {
-    val source = remember { MutableInteractionSource() }
+fun Modifier.tactile(base: Color, radius: Dp = 8.dp, enabled: Boolean = true, held: Boolean = false,
+    source: MutableInteractionSource = remember { MutableInteractionSource() }, onClick: () -> Unit,
+): Modifier {
     val touched by source.collectIsPressedAsState()
     val pressed = touched || held
     val shape = RoundedCornerShape(radius)
@@ -260,7 +261,7 @@ private const val RIM_TURN_MS = 12_000L
  * разницы не видно, а каждая перерисовка — это весь холст, то есть батарея. Свёрнутое приложение кадров не получает и стоит.
  */
 @Composable
-fun Modifier.livingRim(radius: Dp, width: Dp = 1.75.dp): Modifier {
+fun Modifier.livingRim(radius: Dp, width: Dp = 1.75.dp, opacity: () -> Float = { 1f }): Modifier {
     var turn by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(Unit) {
         if (reducedMotion()) return@LaunchedEffect
@@ -277,7 +278,7 @@ fun Modifier.livingRim(radius: Dp, width: Dp = 1.75.dp): Modifier {
         val angle = 125f + 360f * turn + 14f * sin(4 * PI.toFloat() * turn)
         drawRoundRect(
             metal(angle, *livingStops), Offset(w / 2, w / 2), Size(size.width - w, size.height - w),
-            CornerRadius(radius.toPx() - w / 2), style = Stroke(w),
+            CornerRadius(radius.toPx() - w / 2), style = Stroke(w), alpha = opacity(),
         )
     }
 }
@@ -368,7 +369,7 @@ fun Modifier.vignette(): Modifier = drawWithContent {
 // Столбики подходов
 
 /** Столбик: доля высоты и цвет. [ring] — текущий подход: контур вместо заливки, [cap] — рекорд. */
-data class SetBar(val share: Float, val color: Color, val ring: Boolean = false, val cap: Boolean = false)
+data class SetBar(val share: Float, val color: Color, val ring: Boolean = false, val cap: Boolean = false, val rating: Rating? = null, val flash: (() -> Float)? = null)
 
 fun Rating?.barColor() = this?.color() ?: C.Done
 
@@ -384,7 +385,7 @@ fun BlockRole.barColor() = when (this) {
  * мало — столбики не расползаются в плиты, а прижимаются к началу или, при [end], к концу.
  */
 @Composable
-fun SetBars(groups: List<List<SetBar>>, modifier: Modifier = Modifier, gap: Dp = 2.dp, end: Boolean = false) {
+internal fun SetBars(groups: List<List<SetBar>>, modifier: Modifier = Modifier, gap: Dp = 2.dp, end: Boolean = false, motion: FinishMotion? = null) {
     Spacer(modifier.drawBehind {
         val bars = groups.filter { it.isNotEmpty() }
         val n = bars.sumOf { it.size }
@@ -397,23 +398,71 @@ fun SetBars(groups: List<List<SetBar>>, modifier: Modifier = Modifier, gap: Dp =
         val w = minOf((size.width - gaps) / n, 28.dp.toPx(), size.height * 0.6f)
         val r = CornerRadius(minOf(2.dp.toPx(), w / 2))
         var x = if (end) size.width - gaps - w * n else 0f
+        var index = 0
+        var kick = 0f
         bars.forEach { g ->
             g.forEach { b ->
-                val h = size.height * b.share.coerceIn(0.08f, 1f)
+                val flash = b.flash?.invoke() ?: 0f
+                val h = size.height * b.share.coerceIn(0.08f, 1f) * (1f - flash * 0.75f)
                 val at = Offset(x, size.height - h)
-                if (b.ring) {
+                if (motion != null) {
+                    val age = motion.age(index++)
+                    val force = when (b.rating) {
+                        Rating.EASY -> 0.25f
+                        Rating.HARD -> 1f
+                        else -> 0.55f
+                    }
+                    if (age in 0f..168f && b.rating == Rating.HARD) {
+                        val t = age / 168f
+                        val offset = kotlin.math.sin(t * 12f) * (1 - t) * 3.5.dp.toPx()
+                        if (kotlin.math.abs(offset) > kotlin.math.abs(kick)) kick = offset
+                    }
+                    strike(b, at, w, h, r, age, force)
+                } else if (b.ring) {
                     val s = 1.5.dp.toPx()
                     drawRoundRect(b.color, at + Offset(s / 2, s / 2), Size(w - s, h - s), r, Stroke(s))
                 } else {
-                    drawRoundRect(b.color, at, Size(w, h), r)
+                    val color = if (flash > 0f) lerp(b.color, Color.White, flash * 0.45f) else b.color
+                    drawRoundRect(color, at, Size(w, h), r)
                     if (b.cap) drawRect(C.Silver, at, Size(w, minOf(5.dp.toPx(), size.height * 0.16f)))
                 }
                 x += w + step
             }
             x += between - step
         }
+        if (motion != null) {
+            val y = size.height + 1.dp.toPx() + kick
+            drawLine(C.Muted, Offset(0f, y), Offset(x - between, y), 1.dp.toPx())
+        }
     })
 }
 
 /** Доля от максимума → высота: сила неизвестна — средний столбик, а не пустое место. */
 fun Double?.barShare() = this?.toFloat() ?: 0.6f
+
+/** Столбик выезжает из-за основания, задерживается наверху и оседает на металл. */
+private fun DrawScope.strike(b: SetBar, at: Offset, w: Float, h: Float, r: CornerRadius, age: Float, force: Float) {
+    if (age <= -b.wind) return
+    val t = (1f + age / b.wind).coerceIn(0f, 1f)
+    val lift = minOf(force * 16.dp.toPx(), at.y + 8.dp.toPx())
+    val fall = 0.51f + 0.26f * force
+    val offset = when {
+        t < 0.57f -> {
+            val u = 1 - t / 0.57f
+            (h + lift) * u * u * u - lift
+        }
+        t < fall -> -lift
+        age < 0f -> {
+            val u = (t - fall) / (1 - fall)
+            lift * (u * u - 1)
+        }
+        age < 120f -> -force * 2.2.dp.toPx() * kotlin.math.abs(kotlin.math.sin(age / 120f * 6.28f)) * (1 - age / 120f)
+        else -> 0f
+    }
+    val pos = Offset(at.x, at.y + offset)
+    val visible = minOf(h, size.height - pos.y).coerceAtLeast(0f)
+    val glow = if (age < 0f) 0f else force * (1 - age / 210f).coerceAtLeast(0f)
+    drawRoundRect(lerp(b.color, Color.White, glow * 0.65f), pos, Size(w, visible), r)
+    if (b.cap) drawRect(C.Silver, pos, Size(w, minOf(5.dp.toPx(), visible)))
+    if (glow > 0f) drawRect(Color.White.copy(alpha = glow), Offset(at.x, size.height - 2.dp.toPx()), Size(w, 2.dp.toPx()))
+}

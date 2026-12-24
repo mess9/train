@@ -93,6 +93,10 @@ test('владелец: разминка, круг с правкой значе�
   await phone.rate('Жим гантелей лёжа', 'Легко');
   await expect(phone.button('Скрыть')).toBeVisible();
   await expect(phone.button('+15')).toBeVisible();
+  await phone.press('+15');
+  await expect(phone.text(/^0:4[0-5]$/).first()).toBeVisible();
+  await phone.press('−15');
+  await expect(phone.text(/^0:(30|2\d)$/).first()).toBeVisible();
 
   // Гоблет: вес 16 → 18, «Тяжело»
   await phone.set('Гоблет-присед', 0, 18);

@@ -117,11 +117,35 @@ test('упражнение: рекорд, плато, 100 точек, месяц
   await phone.tapAt(box.x + box.width - 8, box.y + 128 - 116 * (history.recent[0].score - low) / (high - low));
   await expect(page.getByText(/^\d+ .+ \d{4} · 2×28×10$/)).toBeVisible();
   await page.screenshot({ path: info.outputPath('exercise-progress.png') });
+  await page.mouse.move(box.x + box.width - 8, box.y + 65);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 50, box.y + 65, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.getByText(/^\d+ .+ \d{4} · 2×20×10$/)).toBeVisible();
+  await phone.tapAt(box.x + box.width - 8, box.y + 128 - 116 * (history.recent[0].score - low) / (high - low));
+  await phone.see('Подходы · 2');
+  await phone.press('Тренировка раньше');
+  await phone.see('Подходы · 1');
+  await phone.press('Тренировка позже');
+  await phone.tap(phone.text('Подходы · 2'));
+  await phone.see('Открыть тренировку');
+  await phone.tap(phone.text('Подходы · 2'));
   expect(requests.some(raw => { const u = new URL(raw); return u.pathname === '/api/history' && u.searchParams.get('ids') === bench.id && u.searchParams.get('recent') === '100'; })).toBe(true);
   const rows = page.getByRole('button', { name: /^Тренировка упражнения:/ });
   await expect(rows).toHaveCount(9); // 8 последних и один месяц за окном 100.
+  await phone.tap(rows.nth(3));
+  await expect(page.getByText(/^\d+ .+ \d{4} · 2×30×10$/)).toHaveCount(1);
   await expect(page.getByRole('button', { name: /27×8, так же, понравилось$/ })).toHaveCount(1);
   await expect(page.getByRole('button', { name: /не понравилось$/ })).toHaveCount(1);
+  // Строка выбирает точку, а стрелка открывает именно эту тренировку.
+  const detail = phone.button(/^Открыть тренировку за /).nth(3);
+  await c.down(detail, 40);
+  await phone.tap(detail);
+  await expect(c.link(bench.nameRu).first()).toBeVisible();
+  await expect.poll(() => requests.some(u => new URL(u).pathname === `/api/workouts/${workouts[97]}/compare`)).toBe(true);
+  await phone.press('К упражнению');
+  await expect(rows).toHaveCount(9);
+  await c.top();
   await c.down(phone.button('Ещё тренировки (92)'));
   await phone.press('Ещё тренировки (92)');
   await expect(rows).toHaveCount(17);
@@ -154,6 +178,15 @@ test('упражнение: рекорд, плато, 100 точек, месяц
   await phone.tap(phone.button('Завершить').first());
   await phone.press('Завершить'); // Подтверждение пропущенной разминки.
   await phone.see('Тренировка завершена');
+  await page.waitForTimeout(1000);
+  await page.screenshot({ path: info.outputPath('finish-collapsed.png') });
+  await expect(c.link(bench.nameRu)).toHaveCount(0);
+  await phone.press(/^Упражнения · 5/);
+  await phone.press(`Сердечко: ${bench.nameRu}`);
+  await phone.see('Оценено 1 из 5');
+  await phone.press(/^Упражнения · 5/);
+  await expect(c.link(bench.nameRu)).toHaveCount(0);
+  await phone.press(/^Упражнения · 5/);
   await c.down(c.link(bench.nameRu).first(), 39);
   await phone.tap(c.link(bench.nameRu).first());
   await phone.see('Рекорд 2×30×10');
@@ -221,7 +254,7 @@ test('упражнение: пустая история, кэш медиа оф�
   await expect(page.getByText(/^\d+ .+ \d{4} · 1:00$/)).toBeVisible();
   await phone.see('Одна тренировка — линия появится со второй');
   await page.screenshot({ path: info.outputPath('exercise-time.png') });
-  await c.down(page.getByRole('button', { name: /1:00, нет сравнения$/ }), 59);
+  await c.down(page.getByRole('button', { name: /1:00, нет сравнения$/ }), 55);
   await page.screenshot({ path: info.outputPath('exercise-mixed-history.png') });
   expect(errors).toEqual([]);
 });

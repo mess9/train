@@ -125,6 +125,7 @@ fun WorkoutScreen(app: AppState) {
         wake(false)
         // Пульс тренировки — к разбору: браслет уже отдал его телефону или отдаст скоро
         healthSend(afterWorkout = true)
+        app.pendingFinish = w.id
         app.replace(Screen.Finish)
     }
 

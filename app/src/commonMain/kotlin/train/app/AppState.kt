@@ -201,6 +201,9 @@ class AppState(private val scope: CoroutineScope) {
     /** Перестановка, чью плашку в отдыхе скрыли ✕: упражнение и проход подхода перед ней. */
     var gearHidden by mutableStateOf<Pair<Uuid?, Int>?>(null)
 
+    /** Однократный показ итогов после завершения на этом устройстве. */
+    var pendingFinish: Uuid? = null
+
     /** Подход, отмеченный последним: (упражнение раскладки, номер). Держит строку в свёрнутой карточке. */
     var justRated by mutableStateOf<Pair<Uuid, Int>?>(null)
 

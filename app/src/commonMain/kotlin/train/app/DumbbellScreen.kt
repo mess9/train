@@ -1,5 +1,7 @@
 package train.app
 
+import androidx.compose.runtime.State
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -65,13 +67,18 @@ import train.core.setup
 import train.core.sideText
 import train.core.weight
 import train.core.weights
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlinx.coroutines.delay
 
 // Гантельбилдер (ADR 0017): эквип из профиля, расчёт — core. Эквип правит тренер через CLI
 
 /** Эквип из профиля, если в нём есть хоть один гриф в наличии. */
 val AppState.gear: Gear? get() = cache.profile?.gear?.takeIf { it.present.isNotEmpty() }
 
-/** Анимация блинов: навесить или снять. */
+/** Движение ползунка веса. */
 private const val SWAP_MS = 150
 
 /**
@@ -103,7 +110,7 @@ fun DumbbellScreen(app: AppState) {
         BackLink("Назад", app::back)
         Txt("Гантельбилдер", T.h1, Modifier.padding(top = 20.dp, bottom = 12.dp))
         if (gear == null) {
-            Blank("Эквипа нет. Его заносит тренер: грифы и блины с фактическим весом и толщиной.")
+            Blank("Попроси тренера добавить грифы и блины с их весом и размерами.")
             return@Page
         }
         // Грифа нет в наличии (count 0) — его не выбрать и веса на нём не считаются
@@ -124,7 +131,7 @@ fun DumbbellScreen(app: AppState) {
             if (onlyLoad) emptyList() else gear.weights(h).map { it.first }.filter { w -> !two || gear.assemble(listOf(w, w), listOf(h, h)) != null }
         }
         if (!onlyLoad && ws.isEmpty()) {
-            Txt("Парой на этом грифе ничего не собрать.", T.meta, Modifier.padding(top = 16.dp))
+            Txt("На этих грифах не собрать пару.", T.meta, Modifier.padding(top = 16.dp))
             return@Page
         }
         val w = if (onlyLoad) null else picked?.let { p -> ws.minBy { abs(it - p) } } ?: ws[ws.size / 2]
@@ -151,7 +158,7 @@ fun DumbbellScreen(app: AppState) {
             Gap(16.dp)
             Column(Modifier.fillMaxWidth().steelSlab().padding(horizontal = 10.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 built.forEachIndexed { n, d ->
-                    key(n) { DumbbellArt(gear, d, Modifier.fillMaxWidth().height(if (two) 112.dp else 158.dp)) }
+                    key(n) { DumbbellArt(gear, d, Modifier.fillMaxWidth().height(if (two) 112.dp else 158.dp), interactive = true) }
                 }
             }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -181,7 +188,7 @@ fun DumbbellScreen(app: AppState) {
         }
         if (wl != null) LoadText(gear, shownPack)
 
-        Section("Эквип")
+        Section("Оборудование")
         Surface(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 gear.handles.filter { it.count > 0 }.forEach { Line("${it.name.cap()} ×${it.count}", "${kg(it.weight)} кг · ${kg(it.sleeveMm)} мм на сторону") }
@@ -238,7 +245,7 @@ private fun Line(name: String, value: String) {
 @Composable
 private fun WeightSlider(values: List<Double>, index: Int, onIndex: (Int) -> Unit) {
     val n = values.size
-    val pos by animateFloatAsState(index.toFloat(), tween(SWAP_MS))
+    val pos by animateFloatAsState(index.toFloat(), tween(if (reducedMotion()) 0 else SWAP_MS))
     val pickAt by rememberUpdatedState(onIndex)
     val measurer = rememberTextMeasurer()
     val label = ts(12.sp, C.Muted)
@@ -298,38 +305,55 @@ private fun WeightSlider(values: List<Double>, index: Int, onIndex: (Int) -> Uni
 private data class PlateKey(val type: Int, val nth: Int)
 
 /** Где блин и виден ли: [slot] — место от центра, [shown] — 0…1, [hot] — подсвечен. */
-private class PlateAt(val type: Int, val slot: Float, val shown: Float, val hot: Boolean)
+private class PlateAt(val type: Int, slot: State<Float>, shown: State<Float>, val hot: Boolean) {
+    val slot by slot
+    val shown by shown
+}
 
 /**
  * Схема гантели: гриф, блины одной толщины, диаметр — по корню из веса (площадь блина растёт с
  * весом), тяжёлые у центра, лёгкие к краям, на конце замок: у быстрого грифа ([Handle.quick])
  * гайка Вейдера, у долгого — барашек. Новый вес — блины навешиваются и
- * снимаются за [SWAP_MS]. Масштаб общий для всех грифов эквипа: короткий гриф и выглядит короче.
+ * снимаются до затяжки замков. Масштаб общий для всех грифов эквипа: короткий гриф и выглядит короче.
  * Гриф по [Handle.material]: сталь с насечкой или рельефный пластик; к муфтам — скругление.
  * С [against] блины, которых в той сборке нет, подсвечены цветом [mark]: на «стало» лаймом —
  * надеть, на «было» красным — снять.
  */
 @Composable
-internal fun DumbbellArt(gear: Gear, d: Dumbbell, modifier: Modifier, against: Dumbbell? = null, mark: Color = C.Lime) {
+internal fun DumbbellArt(gear: Gear, d: Dumbbell, modifier: Modifier, against: Dumbbell? = null, mark: Color = C.Lime, interactive: Boolean = false) {
     val order = d.side.withIndex().filter { it.value > 0 }
         .sortedByDescending { gear.plates[it.index].weight }
         .flatMap { (t, k) -> List(k) { PlateKey(t, it) } }
     val keys = remember(gear) { gear.plates.indices.flatMap { t -> List(gear.plates[t].count / 2) { PlateKey(t, it) } } }
     // Больше всего блинов на сторону на этом грифе — под столько делится место
     val most = remember(gear, d.handle) { gear.builds(d.handle).maxOf { it.plates }.coerceAtLeast(1) }
+    val moving = interactive && !reducedMotion()
+    val swap = if (moving) 245 else 0
     val plates = keys.map { k ->
         key(k) {
             val slot = order.indexOf(k)
-            // Снятый блин гаснет там, где висел
+            // Для снятого блина помним место, откуда он съезжает.
             val last = remember { IntArray(1) }
             if (slot >= 0) last[0] = slot
-            val shown by animateFloatAsState(if (slot >= 0) 1f else 0f, tween(SWAP_MS))
-            val at by animateFloatAsState(last[0].toFloat(), tween(SWAP_MS))
+            val shown = animateFloatAsState(if (slot >= 0) 1f else 0f, tween(swap))
+            val at = animateFloatAsState(last[0].toFloat(), tween(swap))
             PlateAt(k.type, at, shown, against != null && k.nth >= against.side[k.type])
         }
     }
-    val nut by animateFloatAsState(order.size.toFloat(), tween(SWAP_MS))
     val hd = gear.handles[d.handle]
+    // При каждом изменении отменяем и ожидание, и уже начатую затяжку.
+    val lock = remember(gear) { Animatable(1f) }
+    var previous by remember(gear) { mutableStateOf(d) }
+    LaunchedEffect(gear, d, moving) {
+        val changed = previous != d
+        previous = d
+        if (moving && changed) {
+            lock.snapTo(0f)
+            delay(swap + 1000L)
+            lock.animateTo(0.25f, tween(160, easing = LinearOutSlowInEasing))
+            lock.animateTo(1f, tween(if (hd.quick) 425 else 560, easing = LinearOutSlowInEasing))
+        } else lock.snapTo(1f)
+    }
     // Блинов в эквипе может не быть — рисуется пустой гриф
     val heaviest = gear.plates.maxOfOrNull { it.weight } ?: 1.0
     val longest = gear.handles.filter { it.count > 0 }.maxOf { length(it) }
@@ -344,9 +368,10 @@ internal fun DumbbellArt(gear: Gear, d: Dumbbell, modifier: Modifier, against: D
         val sleeve = (hd.sleeveMm * mm).toFloat()
         val grip = ((length(hd) - 2 * hd.sleeveMm) * mm).toFloat()
         val collar = 7.dp.toPx()
-        val nutW = 10.dp.toPx()
+        val nutW = (if (hd.quick) 10 else 12).dp.toPx()
         val t = ((sleeve - nutW - 2.dp.toPx()) / most).coerceAtLeast(2f)
         val start = grip / 2 + collar
+        fun plateX(p: PlateAt) = start + p.slot * t + (1f - p.shown) * (sleeve - p.slot * t)
         val gripH = size.height * 0.13f
         val collarH = size.height * 0.34f
         // Скругление от рукояти к муфте: по горизонтали чуть дальше, чем по высоте
@@ -388,6 +413,7 @@ internal fun DumbbellArt(gear: Gear, d: Dumbbell, modifier: Modifier, against: D
             }
         }
         // Правая половина; левая — та же в зеркале
+        val visible = plates.filter { it.shown > 0f }.sortedBy { it.shown }
         val half: DrawScope.() -> Unit = {
             val sleeveH = size.height * 0.075f
             val sTop = cy - sleeveH / 2
@@ -414,24 +440,33 @@ internal fun DumbbellArt(gear: Gear, d: Dumbbell, modifier: Modifier, against: D
             drawPath(fillet, skin(cTop, cBot))
             drawRoundRect(skin(cTop, cBot), Offset(xg, cTop), Size(collar, collarH), CornerRadius(1.5.dp.toPx()))
             drawLine(Color.Black.copy(alpha = 0.45f), Offset(xg + collar * 0.45f, cTop), Offset(xg + collar * 0.45f, cBot), 1.dp.toPx())
-            plates.sortedBy { it.shown }.forEach { p ->
-                if (p.shown <= 0f) return@forEach
+            visible.forEach { p ->
                 val plate = gear.plates[p.type]
                 val dia = (dMax * sqrt(plate.weight / heaviest).toFloat()).coerceAtLeast(size.height * 0.3f) * (0.7f + 0.3f * p.shown)
                 val metalPlate = plate.material?.startsWith("метал") == true
-                disc(Offset(sx + p.slot * t + t * 0.03f, cy - dia / 2), Size(t * 0.94f, dia), metalPlate, p.shown, mark.takeIf { p.hot })
+                disc(Offset(center.x + plateX(p) + t * 0.03f, cy - dia / 2), Size(t * 0.94f, dia), metalPlate, p.shown, mark.takeIf { p.hot })
             }
-            val lockX = sx + nut * t + 1.dp.toPx()
-            if (hd.quick) weiderNut(lockX, cy, nutW, size.height) else wingNut(lockX, cy, nutW, size.height)
+            val phase = lock.value
+            if (phase > 0f) {
+                val seat = sx + order.size * t + 1.dp.toPx()
+                val tip = sx + sleeve
+                val turn = ((phase - 0.25f) / 0.75f).coerceAtLeast(0f)
+                val x = if (phase < 0.25f) tip + (size.width - tip) * (1f - phase * 4f)
+                    else tip + (seat - tip) * turn
+                val angle = turn * (if (hd.quick) 6f else 4f) * kotlin.math.PI.toFloat()
+                if (hd.quick) weiderNut(x, cy, nutW, size.height, angle)
+                else wingNut(x, cy, nutW, size.height, angle)
+            }
         }
         half()
         scale(-1f, 1f, pivot = center) { half() }
         // Вес на ободе блина; на мелких схемах подсказок не помещается
-        if (t >= 11.dp.toPx()) plates.filter { it.shown > 0.5f && !it.hot }.forEach { p ->
+        if (t >= 11.dp.toPx()) visible.forEach { p ->
+            if (p.shown <= 0.5f || p.hot) return@forEach
             val text = labels[p.type]
             val ink = if (gear.plates[p.type].material?.startsWith("метал") == true) Color(0xE6101214) else Color(0xE6DDE2E7)
             for (dir in listOf(-1f, 1f)) {
-                val c = Offset(center.x + dir * (start + (p.slot + 0.5f) * t), cy)
+                val c = Offset(center.x + dir * (plateX(p) + 0.5f * t), cy)
                 rotate(-90f, c) { drawText(text, ink, Offset(c.x - text.size.width / 2f, c.y - text.size.height / 2f), alpha = p.shown) }
             }
         }
@@ -491,7 +526,7 @@ private fun length(h: Handle) = h.lengthMm ?: (2 * h.sleeveMm + 140)
  * Гайка Вейдера сбоку: прижимной фланец к блинам и корпус с рифлением под пальцы, к концу чуть
  * уже — её крутят рукой за секунды.
  */
-private fun DrawScope.weiderNut(x: Float, cy: Float, w: Float, h: Float) {
+private fun DrawScope.weiderNut(x: Float, cy: Float, w: Float, h: Float, angle: Float) {
     val color = steel(cy - h * 0.15f, cy + h * 0.15f)
     val groove = Color(0xFF33383E)
     val flangeW = w * 0.28f
@@ -512,19 +547,22 @@ private fun DrawScope.weiderNut(x: Float, cy: Float, w: Float, h: Float) {
     }
     drawPath(body, color)
     // Рифление: продольные риски по корпусу
-    for (k in 1..3) {
-        val y = cy + (k - 2) * outer * 0.28f
-        drawLine(groove, Offset(bodyX + 1.dp.toPx(), y), Offset(bodyX + bodyW - 1.5.dp.toPx(), y), 1.dp.toPx())
+    for (k in 0 until 8) {
+        val a = angle + k * kotlin.math.PI.toFloat() / 4f
+        val light = cos(a)
+        if (light <= 0f) continue
+        val y = cy + sin(a) * outer * 0.43f
+        drawLine(groove.copy(alpha = light), Offset(bodyX + 1.dp.toPx(), y), Offset(bodyX + bodyW - 1.5.dp.toPx(), y), 1.dp.toPx())
     }
     drawLine(C.Lime, Offset(bodyX, cy - inner / 2), Offset(bodyX, cy + inner / 2), 1.5.dp.toPx())
 }
 
 /** Барашек сбоку: втулка и два крыла вверх и вниз. */
-private fun DrawScope.wingNut(x: Float, cy: Float, w: Float, h: Float) {
+private fun DrawScope.wingNut(x: Float, cy: Float, w: Float, h: Float, angle: Float) {
     val hubH = h * 0.2f
     val color = steel(cy - hubH * 1.6f, cy + hubH * 1.6f)
     drawRoundRect(color, Offset(x, cy - hubH / 2), Size(w, hubH), CornerRadius(w * 0.3f))
-    val wing = h * 0.22f
+    val wing = h * 0.15f * kotlin.math.abs(cos(angle))
     for (dir in listOf(-1f, 1f)) {
         val p = Path().apply {
             moveTo(x + w * 0.1f, cy + dir * hubH * 0.4f)

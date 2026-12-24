@@ -21,7 +21,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -55,6 +56,12 @@ import train.core.restTimer
 import train.core.roundWeight
 import train.core.targetShare
 import train.core.values
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.Color
 
 /**
  * Оценка = отметка. Новая отметка запускает отдых (по плану или открытый в круге) и остаётся видна
@@ -139,7 +146,21 @@ internal fun ExerciseCard(
         current -> lerp(tint.card, tint.line, 0.65f)
         else -> tint.card.copy(alpha = 0.88f)
     }
-    val raised = if (current) Modifier.shadow(8.dp, RoundedCornerShape(12.dp)).livingRim(12.dp) else Modifier
+    val pulse = remember(item.id) { Animatable(0f) }
+    var rated by remember(item.id) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(rated) {
+        if (rated != null && !reducedMotion()) {
+            pulse.snapTo(1f)
+            pulse.animateTo(0f, tween(180))
+        }
+        rated = null
+    }
+    val rim by animateFloatAsState(if (current) 1f else 0f, tween(if (reducedMotion()) 0 else 200))
+    val showRim by remember { derivedStateOf { rim > 0f } }
+    val raised = if (showRim) Modifier.graphicsLayer {
+        shadowElevation = 8.dp.toPx() * rim
+        shape = RoundedCornerShape(12.dp)
+    }.livingRim(12.dp) { rim } else Modifier
     Surface(raised.fillMaxWidth(), card, radius = if (current) 12.dp else 10.dp) {
         Column {
             Row(Modifier.padding(start = 6.dp, top = if (current) 9.dp else 6.dp, bottom = 6.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -169,7 +190,8 @@ internal fun ExerciseCard(
                         r == next && !waiting -> C.Lime
                         else -> C.Dash
                     }
-                    SetBar(app.setShare(item, r).barShare(), color, ring = !r.done && r == next && !waiting)
+                    SetBar(app.setShare(item, r).barShare(), color, ring = !r.done && r == next && !waiting,
+                        flash = if (r.setNo == rated && r.done) ({ pulse.value }) else null)
                 }
                 SetBars(listOf(bars), Modifier.width((bars.size * 11).coerceAtMost(66).dp).height(22.dp))
                 if (reorder) {
@@ -191,9 +213,13 @@ internal fun ExerciseCard(
                                 record = row.fact?.id in recordIds,
                                 numbered = expanded,
                                 Modifier.clip(RoundedCornerShape(8.dp)).tap { onEdit(key) },
+                                flash = if (rated == row.setNo) ({ pulse.value }) else null,
                             )
                         } else {
-                            SetLine(app, bp.block, item, row, current && row == next, s.previous, onRate, numbered = expanded, onNo = if (row.done) ({ onEdit(key) }) else null)
+                            SetLine(app, bp.block, item, row, current && row == next, s.previous, { set, rating ->
+                                if (!set.done || set.fact?.rating != rating) rated = set.setNo
+                                onRate(set, rating)
+                            }, numbered = expanded, onNo = if (row.done) ({ onEdit(key) }) else null)
                             if (row.done) {
                                 RemoveRowLink(row.setNo) {
                                     onEdit(key)
@@ -239,6 +265,7 @@ private fun DoneLine(
     record: Boolean,
     numbered: Boolean,
     modifier: Modifier = Modifier,
+    flash: (() -> Float)? = null,
 ) {
     val rating = row.fact?.rating
     Row(
@@ -251,7 +278,7 @@ private fun DoneLine(
         Txt(target(type, values.target(), implements).takeIf { short(type, values) != "—" } ?: "—", ts(14.sp, C.Soft, FontWeight.SemiBold), maxLines = 1)
         Txt(was?.takeIf { it != "—" }?.let { "было $it" }.orEmpty(), ts(12.sp, C.Muted), Modifier.weight(1f), maxLines = 1)
         if (record) RecordPlate()
-        if (rating != null) Txt(rating.label(), ts(14.sp, rating.light(), FontWeight.Medium))
+        if (rating != null) Txt(rating.label(), ts(14.sp, lerp(rating.light(), Color.White, flash?.invoke() ?: 0f), FontWeight.Medium))
     }
 }
 
@@ -354,8 +381,12 @@ private fun SecondsField(id: String, height: Dp, digits: TextUnit, value: Int?, 
 /** Кнопка оценки пиктограммой: невыбранная — приглушённая в оттенке своего цвета, выбранная — залита им. */
 @Composable
 private fun RowScope.RateBtn(r: Rating, on: Boolean, height: Dp, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val base = if (on) r.color() else r.dim()
     Box(
-        Modifier.weight(1f).widthIn(max = 72.dp).height(height).tactile(if (on) r.color() else r.dim(), onClick = onClick)
+        Modifier.weight(1f).widthIn(max = 72.dp).height(height)
+            .tactile(if (pressed) lerp(base, r.light(), 0.38f) else base, source = source, onClick = onClick)
             .semantics { contentDescription = r.label() },
         contentAlignment = Alignment.Center,
     ) {

@@ -46,6 +46,8 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.delay
 import train.core.RestTimer
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.graphicsLayer
 
 private val restBody = Brush.verticalGradient(listOf(Color(0xFF14171A), Color(0xFF1C2023)))
 private val restFill = Brush.verticalGradient(0f to Color(0xFF647B38), 0.45f to Color(0xFF4B5E2A), 1f to Color(0xFF3B4B21))
@@ -56,13 +58,38 @@ private val restFill = Brush.verticalGradient(0f to Color(0xFF647B38), 0.45f to 
  */
 @Composable
 internal fun RestBar(app: AppState, rest: RestTimer, now: Instant) {
+    val dial = remember(rest.since) { Animatable(0f) }
+    var shift by remember(rest.since) { mutableStateOf(0) }
+    LaunchedEffect(shift) {
+        if (shift == 0 || reducedMotion()) return@LaunchedEffect
+        val direction = if (shift > 0) 1f else -1f
+        dial.snapTo(-direction)
+        dial.animateTo(direction / 15, tween(170))
+        dial.animateTo(0f, tween(50))
+    }
+    fun adjust(seconds: Int) {
+        app.rest = rest.shift(seconds, Clock.System.now())
+        shift = (kotlin.math.abs(shift) + 1) * (if (seconds > 0) 1 else -1)
+    }
     val until = rest.until
     val left = until?.let { it - now }
     val frac = left?.let { (it.inWholeMilliseconds / (rest.total * 1000f)).coerceIn(0f, 1f) } ?: 0f
     // Тик — раз в секунду, а заливка идёт ровно
     val fill by animateFloatAsState(frac, if (reducedMotion()) snap() else tween(1000, easing = LinearEasing))
     Row(
-        Modifier.fillMaxWidth().background(restBody).drawBehind { restFill(fill) }.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 16.dp),
+        Modifier.fillMaxWidth().background(restBody).drawBehind {
+            restFill(fill)
+            if (until != null) {
+                val step = 6.dp.toPx()
+                val start = dial.value * step * 5
+                for (i in -5..(size.width / step).toInt() + 5) {
+                    val x = start + i * step
+                    val major = i % 5 == 0
+                    drawLine(C.Lime.copy(alpha = if (major) 0.72f else 0.32f),
+                        Offset(x, 0f), Offset(x, (if (major) 7 else 4).dp.toPx()), 1.dp.toPx())
+                }
+            }
+        }.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -71,12 +98,13 @@ internal fun RestBar(app: AppState, rest: RestTimer, now: Instant) {
             Txt(
                 if (left == null) mmss(now - rest.since) else if (left.isPositive()) mmss(left + 999.milliseconds) else "пора",
                 ts(38.sp, if (left == null || left.isPositive()) C.Text else C.Lime, FontWeight.Bold).copy(lineHeight = 42.sp, fontFeatureSettings = "tnum"),
+                Modifier.graphicsLayer { translationY = -dial.value * 5.dp.toPx() },
                 maxLines = 1,
             )
         }
         if (left != null) {
-            Btn("−15", { app.rest = rest.shift(-15, Clock.System.now()) }, kind = Kind.Chip)
-            Btn("+15", { app.rest = rest.shift(15, Clock.System.now()) }, kind = Kind.Chip)
+            Btn("−15", { adjust(-15) }, kind = Kind.Chip)
+            Btn("+15", { adjust(15) }, kind = Kind.Chip)
         }
         Btn("Скрыть", { app.rest = null }, kind = Kind.Chip)
     }

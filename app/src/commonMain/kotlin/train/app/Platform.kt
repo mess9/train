@@ -154,6 +154,7 @@ enum class Haptic(val on: Int, val pause: Int = 0, val on2: Int = 0) {
 
     /** Сердечко. */
     Like(10, 40, 22),
+    Finish(16, 45, 36),
 
     /** Снята отметка подхода. */
     Undo(6, 30, 6),

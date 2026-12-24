@@ -71,6 +71,8 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import kotlin.uuid.Uuid
 
 // Графики раздела «Замеры». Схема тела нарисована здесь же простыми фигурами — своя, без чужих
 // лицензий (docs/DESIGN.md, «Схема тела»)
@@ -521,7 +523,7 @@ fun HoursChart(period: StatsPeriod, buckets: List<Bucket>, minutes: List<Int>, m
 }
 
 /** Универсальная точка; подпись может описывать лучший подход вместо одного числа. */
-data class ChartPoint(val at: Instant, val value: Double, val filled: Boolean, val label: String? = null)
+data class ChartPoint(val at: Instant, val value: Double, val filled: Boolean, val label: String? = null, val workoutId: Uuid? = null)
 
 /** Общая геометрия для рисования и попадания пальцем в точку. */
 private class LineGeometry(points: List<ChartPoint>, size: IntSize, density: Float) {
@@ -546,9 +548,16 @@ fun LineChart(
     points: List<ChartPoint>, unit: String, modifier: Modifier = Modifier, title: String = "График",
     /** Линия вместо отрезков между точками — сглаженные значения в порядке времени; точки тогда серые. */
     smooth: List<Double>? = null,
+    selectedWorkout: Uuid? = null,
+    onWorkout: ((Uuid) -> Unit)? = null,
 ) {
     val ordered = remember(points) { points.filter { it.value.isFinite() }.sortedBy { it.at } }
-    var selected by remember(ordered) { mutableStateOf<ChartPoint?>(null) }
+    var local by remember(ordered) { mutableStateOf<ChartPoint?>(null) }
+    val callback by rememberUpdatedState(onWorkout)
+    val selected = if (onWorkout == null) local else ordered.find { it.workoutId == selectedWorkout }
+    fun pick(point: ChartPoint?) {
+        if (callback == null) local = point else point?.workoutId?.let { callback?.invoke(it) }
+    }
     var chartSize by remember { mutableStateOf(IntSize.Zero) }
     val density = androidx.compose.ui.platform.LocalDensity.current.density
     val geometry = remember(ordered, chartSize, density) {
@@ -558,17 +567,48 @@ fun LineChart(
     val axis = ts(10.sp, C.Faint)
     val line = smooth?.takeIf { it.size == ordered.size }
     fun caption(point: ChartPoint) = "${point.at.date().dayMonth()} ${point.at.date().year} · ${point.label ?: "${num(point.value)} $unit"}"
+    // При движении пальца меняется только выбор, геометрия и подписи остаются прежними.
+    val positions = remember(geometry) { geometry?.let { ordered.map(it::position) }.orEmpty() }
+    val path = remember(geometry, line) {
+        if (geometry == null || positions.size < 2) null
+        else curve(if (line == null) positions else positions.mapIndexed { i, p ->
+            Offset(p.x, geometry.y(line[i].coerceIn(geometry.low, geometry.high)))
+        })
+    }
+    val actions = remember(ordered, unit) {
+        ordered.map { point -> CustomAccessibilityAction(caption(point)) { pick(point); true } }
+    }
     Column(modifier) {
         Canvas(Modifier.fillMaxWidth().height(150.dp).onSizeChanged { chartSize = it }
             .semantics {
                 contentDescription = title
-                customActions = ordered.map { point -> CustomAccessibilityAction(caption(point)) { selected = point; true } }
+                customActions = actions
             }.pointerInput(ordered, geometry) {
                 detectTapGestures { tap ->
-                    selected = geometry?.let { g ->
+                    pick(geometry?.let { g ->
                         ordered.minByOrNull { (g.position(it) - tap).getDistanceSquared() }
                             ?.takeIf { (g.position(it) - tap).getDistance() <= 24 * density }
+                    })
+                }
+            }.pointerInput(ordered, geometry, onWorkout != null) {
+                if (onWorkout == null) return@pointerInput
+                if (positions.isEmpty()) return@pointerInput
+                // Высота различает тренировки одного дня.
+                fun nearest(p: Offset): ChartPoint {
+                    var best = 0
+                    var distance = Float.POSITIVE_INFINITY
+                    for (i in positions.indices) {
+                        val dx = kotlin.math.abs(positions[i].x - p.x)
+                        if (dx > distance) break
+                        if (dx < distance || kotlin.math.abs(positions[i].y - p.y) < kotlin.math.abs(positions[best].y - p.y)) {
+                            best = i
+                            distance = dx
+                        }
                     }
+                    return ordered[best]
+                }
+                detectHorizontalDragGestures(onDragStart = { pick(nearest(it)) }) { change, _ ->
+                    pick(nearest(change.position))
                 }
             }) {
             val g = geometry ?: return@Canvas
@@ -578,16 +618,17 @@ fun LineChart(
                     val text = tm.measure(num(value), axis)
                     drawText(text, topLeft = Offset(g.left - text.size.width - 6.dp.toPx(), g.y(value) - text.size.height / 2))
                 }
-            if (ordered.size > 1) {
-                val path = curve(ordered.mapIndexed { i, point ->
-                    g.position(point).let { if (line == null) it else Offset(it.x, g.y(line[i].coerceIn(g.low, g.high))) }
-                })
+            if (path != null) {
                 drawPath(path, C.Lime, style = Stroke((if (line == null) 2 else 3).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
             val dot = if (line == null) C.Lime else Dot
-            ordered.forEach { point ->
-                val pos = g.position(point)
-                if (point == selected) drawCircle(C.Lime.copy(alpha = 0.2f), 10.dp.toPx(), pos)
+            ordered.forEachIndexed { i, point ->
+                val pos = positions[i]
+                if (point == selected) {
+                    if (onWorkout != null) drawLine(C.Soft.copy(alpha = 0.45f), Offset(pos.x, 6.dp.toPx()),
+                        Offset(pos.x, size.height - 20.dp.toPx()), 1.dp.toPx())
+                    drawCircle(C.Lime.copy(alpha = 0.2f), 10.dp.toPx(), pos)
+                }
                 drawCircle(if (point.filled) dot else C.Card, 4.dp.toPx(), pos)
                 if (!point.filled) drawCircle(dot, 4.dp.toPx(), pos, style = Stroke(1.5.dp.toPx()))
             }
