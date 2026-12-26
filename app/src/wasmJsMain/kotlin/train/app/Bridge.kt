@@ -69,7 +69,7 @@ actual fun Gif(app: AppState, mediaKey: String, modifier: Modifier) {
     val id = "gif-$mediaKey"
     DisposableEffect(id) { onDispose { hideGif(id) } }
     Box(
-        modifier.clip(RoundedCornerShape(16.dp)).background(C.Thumb).onGloballyPositioned { c ->
+        modifier.clip(RoundedCornerShape(Round.L)).background(C.Thumb).onGloballyPositioned { c ->
             val p = c.positionInWindow()
             showGif(
                 id, "/media/$mediaKey.gif", app.key.orEmpty(),

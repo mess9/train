@@ -50,6 +50,8 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DatePeriod
@@ -61,8 +63,6 @@ import kotlinx.datetime.plus
 import kotlinx.datetime.toInstant
 import train.core.Photo
 import train.core.comparisonGroups
-import kotlin.time.Instant
-import kotlin.uuid.Uuid
 
 // Фото прогресса: камера и галерея телефона, лист перед загрузкой, сетка и просмотр
 
@@ -89,7 +89,7 @@ fun PhotoButtons(app: AppState, workoutId: Uuid?) {
     when (p.picking) {
         Picking.Waiting -> Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Txt("Жду фото…", T.meta, Modifier.weight(1f))
-            Txt("Отмена", ts(13.sp, C.Muted, FontWeight.SemiBold), Modifier.clip(RoundedCornerShape(8.dp)).tap(p::stopPicking).padding(6.dp))
+            Txt("Отмена", ts(13.sp, C.Muted, FontWeight.SemiBold), Modifier.clip(RoundedCornerShape(Round.S)).tap(p::stopPicking).padding(6.dp))
         }
         Picking.Compressing -> Txt("Сжимаю фото…", T.meta, Modifier.padding(top = 8.dp))
         Picking.None -> p.pickError?.let { Txt(it, ts(13.sp, C.Danger), Modifier.padding(top = 8.dp)) }
@@ -128,7 +128,7 @@ fun PhotoGallery(app: AppState, photos: List<Photo>) {
     val grid = rememberLazyGridState()
     val galleryWidth = Modifier.widthIn(max = 420.dp).fillMaxWidth()
     Row(
-        galleryWidth.clip(RoundedCornerShape(14.dp)).background(C.Panel)
+        galleryWidth.clip(RoundedCornerShape(Round.M)).background(C.Panel)
             .tap { expanded = !expanded }
             .semantics {
                 role = Role.Button
@@ -219,14 +219,14 @@ private fun PhotoTimeline(months: List<PhotoMonth>, grid: LazyGridState, modifie
         }
     }
     LazyColumn(
-        modifier.clip(RoundedCornerShape(10.dp)).background(C.Panel),
+        modifier.clip(RoundedCornerShape(Round.M)).background(C.Panel),
         state = timeline,
     ) {
         itemsIndexed(months, key = { _, month -> month.date.toString() }) { index, month ->
             val visible = index in visibleMonths
             val label = month.date.monthAlone()
             Column(
-                Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(10.dp))
+                Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(Round.M))
                     .background(if (visible) C.Field else Color.Transparent)
                     .tap { scope.launch { grid.scrollToItem(month.firstPhoto) } }
                     .semantics {
@@ -248,7 +248,7 @@ private fun PhotoTimeline(months: List<PhotoMonth>, grid: LazyGridState, modifie
 private fun PhotoTile(app: AppState, photo: Photo, modifier: Modifier) {
     LaunchedEffect(photo.id) { app.progress.thumb(photo.id) }
     val img = app.progress.thumbs[photo.id]
-    Box(modifier.aspectRatio(PHOTO_ASPECT_RATIO).clip(RoundedCornerShape(10.dp)).background(C.Field).tap { app.progress.open(photo.id) }) {
+    Box(modifier.aspectRatio(PHOTO_ASPECT_RATIO).clip(RoundedCornerShape(Round.M)).background(C.Field).tap { app.progress.open(photo.id) }) {
         if (img != null) PhotoThumb(img)
         else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Ico(Icon.Image, 24.dp, C.Faint) }
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0x99000000)).padding(horizontal = 6.dp, vertical = 3.dp)) {
@@ -291,15 +291,15 @@ private fun DraftSheet(app: AppState, d: PhotoDraft) {
     }
     Sheet(p::discard, dismissEnabled = !p.uploading) {
         Txt(if (d.workoutId != null) "Фото к тренировке" else "Фото прогресса", T.strong)
-        Box(Modifier.fillMaxWidth().heightIn(max = 300.dp).clip(RoundedCornerShape(12.dp)).background(C.Bg), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().heightIn(max = 300.dp).clip(RoundedCornerShape(Round.M)).background(C.Bg), contentAlignment = Alignment.Center) {
             if (d.preview != null) Image(d.preview, null, Modifier.fillMaxWidth().heightIn(max = 300.dp), contentScale = ContentScale.Fit)
             else Txt("Превью нет — браузер не показывает этот формат, но сервер фото примет", T.meta, Modifier.padding(20.dp))
         }
-        Txt("Когда снято", ts(13.sp, C.Muted, FontWeight.Medium))
+        Txt("Когда снято", T.kicker)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             IconBtn(Icon.Back, { day = day.minus(DatePeriod(days = 1)) }, 40.dp, label = "День раньше")
             Row(
-                Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(C.Field)
+                Modifier.weight(1f).clip(RoundedCornerShape(Round.M)).background(C.Field)
                     .tap { picking = true; pickDate(day.toString(), today.toString()) }.padding(vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
@@ -309,7 +309,7 @@ private fun DraftSheet(app: AppState, d: PhotoDraft) {
             }
             IconBtn(Icon.Next, { if (day < today) day = day.plus(DatePeriod(days = 1)) }, 40.dp, if (day < today) C.Soft else C.Dash, label = "День позже")
         }
-        Txt("Ракурс", ts(13.sp, C.Muted, FontWeight.Medium))
+        Txt("Ракурс", T.kicker)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             poses.forEach { (v, label) ->
                 Btn(label, { pose = if (pose == v) null else v }, Modifier.weight(1f), if (pose == v) Kind.ChipOn else Kind.Chip)
@@ -333,7 +333,7 @@ private fun DraftSheet(app: AppState, d: PhotoDraft) {
 }
 
 @Composable
-private fun Viewer(app: AppState, photo: Photo?, id: Uuid, img: androidx.compose.ui.graphics.ImageBitmap?) {
+private fun Viewer(app: AppState, photo: Photo?, id: Uuid, img: ImageBitmap?) {
     val p = app.progress
     var confirm by remember(id) { mutableStateOf(false) }
     BackLayer { p.closePhoto() }
@@ -359,7 +359,7 @@ private fun Viewer(app: AppState, photo: Photo?, id: Uuid, img: androidx.compose
                     Btn("Удалить", { p.delete(id) }, Modifier.weight(1f))
                 } else {
                     Row(
-                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(C.Field).tap { confirm = true }.padding(vertical = 12.dp),
+                        Modifier.weight(1f).clip(RoundedCornerShape(Round.M)).background(C.Field).tap { confirm = true }.padding(vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

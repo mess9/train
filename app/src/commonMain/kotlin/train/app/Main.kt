@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -13,11 +14,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,18 +26,17 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.coroutines.delay
 import train.client.Link
 import train.core.DEFAULT_TIMER_PRESETS
 import train.core.TRAIN_VERSION
 import train.core.parseTimerPresets
 import train.core.presetText
-import kotlin.time.Clock
-import kotlin.time.Instant
 
 @Composable
 fun Root() {
@@ -142,10 +142,10 @@ private fun NavBar(app: AppState, screen: Screen) {
 }
 
 @Composable
-private fun androidx.compose.foundation.layout.RowScope.NavBtn(icon: Icon, label: String, on: Boolean, onClick: () -> Unit) {
+private fun RowScope.NavBtn(icon: Icon, label: String, on: Boolean, onClick: () -> Unit) {
     val color = if (on) C.Lime else C.Muted
     Column(
-        Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).tap(onClick).padding(vertical = 8.dp),
+        Modifier.weight(1f).clip(RoundedCornerShape(Round.M)).tap(onClick).padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
@@ -161,7 +161,7 @@ fun StatusTags(app: AppState) {
     val problem = linkText(app.link)
     if (n == 0 && problem == null && !app.paused && app.rejected == null) return
     Row(
-        Modifier.padding(top = 10.dp).clip(RoundedCornerShape(8.dp)).tap { app.go(Screen.Settings) },
+        Modifier.padding(top = 10.dp).clip(RoundedCornerShape(Round.S)).tap { app.go(Screen.Settings) },
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (problem != null) LateTag(problem)
@@ -174,7 +174,7 @@ fun StatusTags(app: AppState) {
 @Composable
 private fun LockBusy() {
     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Txt("Открыто в другой вкладке", ts(22.sp, weight = FontWeight.Bold), align = TextAlign.Center)
+        Txt("Открыто в другой вкладке", T.title, align = TextAlign.Center)
         Gap(8.dp)
         Txt("Тренировку ведёт одна вкладка. Закройте лишнюю и обновите эту.", T.meta, align = TextAlign.Center)
         Gap(20.dp)
@@ -428,7 +428,7 @@ private fun TimerPresets(app: AppState) {
 @Composable
 private fun CheckRow(title: String, sub: String, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.Panel)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Round.M)).background(C.Panel)
             .then(if (enabled) Modifier.tap(onClick) else Modifier.alpha(0.5f)).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -437,8 +437,8 @@ private fun CheckRow(title: String, sub: String, on: Boolean, enabled: Boolean =
             Txt(sub, T.meta)
         }
         Box(
-            Modifier.size(22.dp).clip(RoundedCornerShape(6.dp))
-                .then(if (on) Modifier.background(C.Lime) else Modifier.border(2.dp, C.Dash, RoundedCornerShape(6.dp))),
+            Modifier.size(22.dp).clip(RoundedCornerShape(Round.S))
+                .then(if (on) Modifier.background(C.Lime) else Modifier.border(2.dp, C.Dash, RoundedCornerShape(Round.S))),
         )
     }
 }

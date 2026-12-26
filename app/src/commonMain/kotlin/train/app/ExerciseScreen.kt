@@ -15,16 +15,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.uuid.Uuid
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
@@ -36,14 +40,12 @@ import train.core.HistorySession
 import train.core.ScoreUnit
 import train.core.SetValues
 import train.core.Trend
-import train.core.scoredSet
 import train.core.comparableTrend
 import train.core.hasComparablePlateau
-import kotlin.uuid.Uuid
-import androidx.compose.runtime.remember
+import train.core.scoredSet
 
 /** Одинаковая подпись у ссылки на фото и у названия — в том числе когда медиа нет. */
-fun Modifier.exerciseLink(app: AppState, id: Uuid, name: String?) = clip(RoundedCornerShape(8.dp))
+fun Modifier.exerciseLink(app: AppState, id: Uuid, name: String?) = clip(RoundedCornerShape(Round.S))
     .tap { app.go(Screen.Exercise(id)) }
     .semantics { contentDescription = "Упражнение и прогресс: ${name ?: "Упражнение"}" }
 
@@ -58,15 +60,11 @@ fun ExerciseScreen(app: AppState, exerciseId: Uuid) {
         if (app.link == Link.ONLINE && failed) app.progress.loadExercise(exerciseId)
     }
     Page {
-        Row(
-            Modifier.fillMaxWidth().tap(app::back).semantics { contentDescription = "Назад из упражнения" }
-                .padding(vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Ico(Icon.Back, 18.dp, C.Muted)
-            Txt(if (app.stack.dropLast(1).lastOrNull() == Screen.Workout) "К тренировке" else "Назад", T.meta)
-        }
+        BackLink(
+            if (app.stack.dropLast(1).lastOrNull() == Screen.Workout) "К тренировке" else "Назад", app::back,
+            Modifier.semantics { contentDescription = "Назад из упражнения" },
+        )
+        Gap(6.dp)
         val mediaKey = ex?.mediaKey
         if (mediaKey != null) {
             Gif(app, mediaKey, Modifier.fillMaxWidth().aspectRatio(1f))
@@ -111,7 +109,7 @@ private fun ExerciseHistoryView(app: AppState, ex: Exercise?, history: ExerciseH
     val best = record?.best
     if (best != null) {
         Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Ico(Icon.Trophy, 18.dp, C.Record)
+            Ico(Icon.Trophy, 18.dp, C.Silver)
             Txt("Рекорд ${best.exerciseText(ex)} · ${record.date.dayMonth()} ${record.date.year}", T.strong, Modifier.weight(1f))
         }
         if (history.sinceRecord == 0) Txt("На последней тренировке", T.meta, Modifier.padding(top = 4.dp))
@@ -163,15 +161,12 @@ private fun ExerciseHistoryView(app: AppState, ex: Exercise?, history: ExerciseH
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val older = index < visible.lastIndex
             IconBtn(Icon.Back, { choose(index + 1) }, 40.dp, if (older) C.Soft else C.Dash, label = "Тренировка раньше")
-            Txt(unit.axis(), T.meta, Modifier.weight(1f), align = androidx.compose.ui.text.style.TextAlign.Center)
+            Txt(unit.axis(), T.meta, Modifier.weight(1f), align = TextAlign.Center)
             IconBtn(Icon.Next, { choose(index - 1) }, 40.dp, if (index > 0) C.Soft else C.Dash, label = "Тренировка позже")
         }
         LineChart(points, unit.axis(), title = "Прогресс упражнения", selectedWorkout = current.workoutId, onWorkout = { chosen = it.toString() })
         var open by rememberSaveable(history.exerciseId.toString()) { mutableStateOf(false) }
-        Row(Modifier.fillMaxWidth().tap { open = !open }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Txt("Подходы · ${current.sets.size}", T.strong, Modifier.weight(1f))
-            Ico(if (open) Icon.Up else Icon.Down, 18.dp)
-        }
+        Expander("Подходы · ${current.sets.size}", open, { open = !open })
         if (open) {
             current.sets.forEachIndexed { i, set ->
                 RowLine()
@@ -183,10 +178,7 @@ private fun ExerciseHistoryView(app: AppState, ex: Exercise?, history: ExerciseH
             Btn("Открыть тренировку", { app.go(Screen.HistoryDetail(current.workoutId)) }, kind = Kind.Ghost)
         }
         var explain by rememberSaveable(history.exerciseId.toString()) { mutableStateOf(false) }
-        Row(Modifier.fillMaxWidth().tap { explain = !explain }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Txt("Как считается", T.meta, Modifier.weight(1f))
-            Ico(if (explain) Icon.Up else Icon.Down, 18.dp)
-        }
+        Expander("Как считается", explain, { explain = !explain }, T.meta)
         if (explain) Txt(unit.explanation(), T.small)
         if (visible.size == 1) Txt("Одна тренировка — линия появится со второй", T.small, Modifier.padding(top = 4.dp))
         if (history.sessions > history.recent.size) Txt("Последние ${history.recent.size} тренировок · более ранние по месяцам", T.small, Modifier.padding(top = 4.dp))
@@ -235,12 +227,12 @@ private fun ScoreUnit.explanation() = when (this) {
 private fun ExerciseSessionRow(app: AppState, ex: Exercise?, session: HistorySession, month: String? = null,
     selected: Boolean = false, pick: (() -> Unit)? = null,
 ) {
-    val trend = when (session.comparableTrend) { Trend.UP -> "▲"; Trend.SAME -> "="; Trend.DOWN -> "▼"; null -> "" }
-    val trendText = when (session.comparableTrend) { Trend.UP -> "выше прошлой"; Trend.SAME -> "так же"; Trend.DOWN -> "ниже прошлой"; null -> "нет сравнения" }
+    val trend = session.comparableTrend
+    val trendText = when (trend) { Trend.UP -> "выше прошлой"; Trend.SAME -> "так же"; Trend.DOWN -> "ниже прошлой"; null -> "нет сравнения" }
     val facts = session.sets.joinToString(" · ") { it.exerciseText(ex) }
     val date = "${session.date.dayMonth()} ${session.date.year}"
     val detail = { app.go(Screen.HistoryDetail(session.workoutId)) }
-    Row(Modifier.fillMaxWidth().background(if (selected) C.Today else androidx.compose.ui.graphics.Color.Transparent),
+    Row(Modifier.fillMaxWidth().background(if (selected) C.Today else Color.Transparent),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).tap(pick ?: detail).semantics {
             contentDescription = "Тренировка упражнения: $date, $facts, $trendText" +
@@ -249,7 +241,13 @@ private fun ExerciseSessionRow(app: AppState, ex: Exercise?, session: HistorySes
             month?.let { Txt(it, T.kicker) }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Txt(date, T.strong, Modifier.weight(1f))
-                Txt(trend, T.meta)
+                // Знаков ▲▼ нет в шрифте приложения — в вебе вместо них квадратики
+                when (trend) {
+                    Trend.UP -> Ico(Icon.ArrowUp, 16.dp, C.Muted)
+                    Trend.DOWN -> Ico(Icon.ArrowDown, 16.dp, C.Muted)
+                    Trend.SAME -> Txt("=", T.meta)
+                    null -> {}
+                }
                 if (session.liked) Ico(Icon.Heart, 16.dp, C.Heart, fill = true)
                 if (session.disliked) Ico(Icon.Dislike, 16.dp, C.Dislike, fill = true)
                 if (session.sets.isNotEmpty()) {

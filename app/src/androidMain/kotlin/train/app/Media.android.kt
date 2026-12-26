@@ -37,7 +37,7 @@ actual fun Gif(app: AppState, mediaKey: String, modifier: Modifier) {
         val bytes = gifs[mediaKey] ?: runCatching { app.api.media("$mediaKey.gif") }.getOrNull()?.also { gifs.put(mediaKey, it) } ?: return@LaunchedEffect
         gif = withContext(Dispatchers.Default) { runCatching { ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) }.getOrNull() }
     }
-    Box(modifier.clip(RoundedCornerShape(16.dp)).background(C.Thumb)) {
+    Box(modifier.clip(RoundedCornerShape(Round.L)).background(C.Thumb)) {
         val d = gif ?: return@Box
         DisposableEffect(d) { onDispose { (d as? AnimatedImageDrawable)?.stop() } }
         AndroidView(

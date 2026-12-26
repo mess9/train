@@ -46,7 +46,7 @@ fun cells(type: RecordType, v: SetValues, implements: Int = 1): List<Pair<String
 private fun Cell(value: String, unit: String) {
     Column(Modifier.width(CellW), horizontalAlignment = Alignment.CenterHorizontally) {
         Txt(value, ts(15.sp, weight = FontWeight.SemiBold), align = TextAlign.Center, maxLines = 1)
-        Txt(unit, ts(9.sp, C.Faint, FontWeight.Medium).copy(lineHeight = 10.sp), align = TextAlign.Center)
+        Txt(unit, T.unit, align = TextAlign.Center)
     }
 }
 
@@ -55,7 +55,7 @@ private fun Cell(value: String, unit: String) {
 fun SetNo(no: Int, sub: String?, color: Color = C.Text) {
     Column(Modifier.width(NoW), horizontalAlignment = Alignment.CenterHorizontally) {
         Txt(no.toString(), ts(14.sp, color, FontWeight.Bold))
-        if (sub != null) Txt(sub, ts(9.sp, C.Faint).copy(lineHeight = 10.sp), maxLines = 1)
+        if (sub != null) Txt(sub, T.unit, maxLines = 1)
     }
 }
 
@@ -87,7 +87,7 @@ fun DoneSetLine(
         SetNo(no, sub)
         cells(type, values, implements).forEach { (v, u) -> Cell(v, u) }
         Box(Modifier.weight(1f))
-        if (rating != null) Txt(rating.label().lowercase(), ts(11.sp, C.Muted))
+        if (rating != null) Txt(rating.label().lowercase(), ts(12.sp, C.Muted))
         RateDot(rating)
         Box(Modifier.width(6.dp))
     }

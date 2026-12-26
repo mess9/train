@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
@@ -44,17 +45,17 @@ fun Calendar(initial: LocalDate, min: LocalDate, max: LocalDate, marked: Set<Loc
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             CalendarArrow(Icon.Back, "Предыдущий месяц", month > minMonth) { month = month.minus(DatePeriod(months = 1)) }
-            Txt("${monthNames[month.month.ordinal]} ${month.year}", T.strong, Modifier.weight(1f), align = androidx.compose.ui.text.style.TextAlign.Center)
+            Txt("${monthNames[month.month.ordinal]} ${month.year}", T.strong, Modifier.weight(1f), align = TextAlign.Center)
             CalendarArrow(Icon.Next, "Следующий месяц", month < maxMonth) { month = month.plus(DatePeriod(months = 1)) }
         }
         Row {
-            listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс").forEach { Txt(it, T.small, Modifier.weight(1f), align = androidx.compose.ui.text.style.TextAlign.Center) }
+            listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс").forEach { Txt(it, T.small, Modifier.weight(1f), align = TextAlign.Center) }
         }
         calendarWeeks(month).forEach { week ->
             Row {
                 week.forEach { day ->
                     val enabled = day != null && day in min..max
-                    Box(Modifier.weight(1f).height(44.dp).padding(2.dp).clip(RoundedCornerShape(8.dp))
+                    Box(Modifier.weight(1f).height(44.dp).padding(2.dp).clip(RoundedCornerShape(Round.S))
                         .background(if (day == initial) C.Lime else C.Field).alpha(if (day == null || enabled) 1f else 0.35f)
                         .then(if (enabled) Modifier.tap { onSelect(day) } else Modifier)
                         .then(if (day != null) Modifier.semantics(mergeDescendants = true) {
@@ -77,7 +78,7 @@ fun Calendar(initial: LocalDate, min: LocalDate, max: LocalDate, marked: Set<Loc
 
 @Composable
 private fun CalendarArrow(icon: Icon, label: String, enabled: Boolean, onClick: () -> Unit) {
-    Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
+    Box(Modifier.size(44.dp).clip(RoundedCornerShape(Round.M))
         .then(if (enabled) Modifier.tap(onClick) else Modifier)
         .semantics(mergeDescendants = true) {
             role = Role.Button

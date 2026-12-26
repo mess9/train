@@ -31,10 +31,10 @@ fun NoteText(text: String, modifier: Modifier = Modifier) {
                 )
                 else -> {
                     val bullet = Regex("^(?:[-*•] |\\d+[.)] )").find(line)?.value
-                    if (bullet == null) BasicText(noteInline(line), Modifier.fillMaxWidth(), ts(14.sp, C.Soft))
+                    if (bullet == null) BasicText(noteInline(line), Modifier.fillMaxWidth(), T.note)
                     else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Txt(if (bullet.first().isDigit()) bullet.trim() else "•", ts(14.sp, C.Muted))
-                        BasicText(noteInline(line.removePrefix(bullet)), Modifier.weight(1f), ts(14.sp, C.Soft))
+                        BasicText(noteInline(line.removePrefix(bullet)), Modifier.weight(1f), T.note)
                     }
                 }
             }

@@ -29,7 +29,7 @@ fun Thumb(app: AppState, ex: Exercise?, tint: Tint?, size: Dp = 52.dp, modifier:
     val key = ex?.mediaKey
     if (key != null) LaunchedEffect(key) { app.image(key) }
     val img = key?.let { app.images["$it.jpg"] }
-    val shape = RoundedCornerShape(if (size < 48.dp) 8.dp else 10.dp)
+    val shape = RoundedCornerShape(if (size < 48.dp) Round.S else Round.M)
     if (img != null) {
         Image(
             img, ex.nameRu, modifier.size(size).clip(shape).background(C.Thumb).alpha(if (grey) 0.55f else 1f),

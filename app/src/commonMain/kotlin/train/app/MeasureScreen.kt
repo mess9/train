@@ -1,7 +1,6 @@
 package train.app
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,10 +8,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
-import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,14 +18,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
+import kotlin.time.Clock
+import kotlinx.coroutines.delay
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
 import train.client.Link
 import train.core.BODYFAT
 import train.core.BODYFAT_PHOTO
@@ -36,21 +40,18 @@ import train.core.BODYWEIGHT
 import train.core.FOLD_ABDOMEN
 import train.core.FOLD_CHEST
 import train.core.FOLD_THIGH
-import train.core.ageAt
-import train.core.bodyFatJp3
 import train.core.Measurement
 import train.core.Stats
 import train.core.StatsPeriod
+import train.core.ageAt
+import train.core.bodyFatJp3
 import train.core.buckets
+import train.core.comparisonGroups
 import train.core.minutesBy
 import train.core.newId
 import train.core.smoothed
-import train.core.workoutForMeasurement
 import train.core.trendPoints
-import kotlin.math.abs
-import kotlin.math.roundToInt
-import kotlin.math.roundToLong
-import kotlin.time.Clock
+import train.core.workoutForMeasurement
 
 // «Замеры» как профиль: период, карта мышц и роза, часы, вес и рост, фото, ручные замеры
 
@@ -107,18 +108,14 @@ fun Measurements(app: AppState) {
         Header("Тело и прогресс", "Замеры")
         StatusTags(app)
         Gap(6.dp)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            StatsPeriod.entries.forEach { p ->
-                Btn(p.label(), { app.measurementPeriod = p }, Modifier.weight(1f), if (p == period) Kind.ChipOn else Kind.Chip)
-            }
-        }
+        Segments(StatsPeriod.entries.map { it.label() }, period.ordinal) { app.measurementPeriod = StatsPeriod.entries[it] }
         Gap(12.dp)
         if (st == null) {
             Txt(if (app.link == Link.ONLINE) "Считаю сводку…" else "Сводка за период считается на сервере — придёт, когда будет связь", T.meta)
         } else {
             Surface(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
-                    Txt(minutesText(st.minutes.toLong()), ts(23.sp, weight = FontWeight.Bold))
+                    Txt(minutesText(st.minutes.toLong()), T.title)
                     Txt(
                         "${st.workouts} ${plural(st.workouts, "тренировка", "тренировки", "тренировок")} · " +
                             "${st.sets} ${plural(st.sets, "подход", "подхода", "подходов")}",
@@ -154,7 +151,7 @@ fun Measurements(app: AppState) {
         PhotoButtons(app, null)
         Gap(10.dp)
         val photos = app.progress.photos
-        if (train.core.comparisonGroups(photos).isNotEmpty()) {
+        if (comparisonGroups(photos).isNotEmpty()) {
             PhotoPair(app, photos)
             Gap(8.dp)
             Btn("Сравнить фото", { app.go(Screen.PhotoCompare) }, Modifier.fillMaxWidth(), Kind.Ghost)
@@ -213,7 +210,7 @@ private fun WeightCard(all: List<Measurement>, from: LocalDate, period: StatsPer
     Surface(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Txt("${num(points.last().value)} кг", ts(23.sp, weight = FontWeight.Bold).silver(), Modifier.alignByBaseline())
+                Txt("${num(points.last().value)} кг", T.title.silver(), Modifier.alignByBaseline())
                 Txt(
                     if (points.size < 2) "линия появится со вторым взвешиванием"
                     else "сглаженный ${num((line.last() * 10).roundToInt() / 10.0)} · " +
@@ -289,7 +286,7 @@ private fun BodyRow(app: AppState, field: MField, all: List<Measurement>, from: 
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             Modifier.weight(1f).heightIn(min = 64.dp).then(
-                if (!chart) Modifier else Modifier.clip(RoundedCornerShape(8.dp)).tap { app.expandedMeasurements[field.type] = !expanded }.semantics {
+                if (!chart) Modifier else Modifier.clip(RoundedCornerShape(Round.S)).tap { app.expandedMeasurements[field.type] = !expanded }.semantics {
                     contentDescription = "Тренд: ${field.short}, $latest, $change"
                     stateDescription = if (expanded) "Развёрнуто" else "Свёрнуто"
                 },
@@ -321,11 +318,13 @@ private fun Loads(st: Stats) {
     }
     Surface(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp)) { BodyMap(st) } }
     val top = st.regions.filter { it.sets > 0 }.sortedByDescending { it.sets }.take(6)
-    Txt(top.joinToString(" · ") { "${it.region.label()} ${sets(it.sets)}" }, ts(13.sp, C.Soft), Modifier.padding(top = 8.dp))
-    Txt("Каждая мышца отдельно, цвет — от самой нагруженной", T.small, Modifier.padding(top = 4.dp))
+    Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (top.isNotEmpty()) Txt(top.joinToString(" · ") { "${it.region.label()} ${sets(it.sets)}" }, ts(13.sp, C.Soft))
+        Txt("Каждая мышца отдельно, цвет — от самой нагруженной", T.small)
+    }
     Section("По частям тела")
-    Surface(Modifier.fillMaxWidth()) { Column(Modifier.padding(horizontal = 10.dp, vertical = 14.dp)) { Rose(st) } }
-    Txt("Подход засчитан части тела один раз, сколько бы её мышц ни работало", T.small, Modifier.padding(top = 4.dp))
+    Surface(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp)) { Rose(st) } }
+    Txt("Подход засчитан части тела один раз, сколько бы её мышц ни работало", T.small, Modifier.padding(top = 10.dp))
 }
 
 @Composable
@@ -361,14 +360,14 @@ fun Folds(app: AppState, all: List<Measurement>) {
         folds.forEach { f ->
             val last = all.filter { it.type == f.type }.maxByOrNull { it.measuredAt }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Txt(f.label, ts(13.sp, C.Muted, FontWeight.Medium))
+                Txt(f.label, T.kicker)
                 NumField(
                     values.getValue(f.type),
                     { values = values + (f.type to it); saved = false },
                     Modifier.fillMaxWidth().height(48.dp),
                     decimal = true,
                     placeholder = last?.let { num(it.value) } ?: "—",
-                    style = ts(18.sp, weight = FontWeight.SemiBold),
+                    style = ts(17.sp, weight = FontWeight.SemiBold),
                     unit = "мм",
                 )
             }

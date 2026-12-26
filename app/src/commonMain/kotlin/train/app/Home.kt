@@ -1,7 +1,10 @@
 package train.app
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,8 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -29,26 +30,25 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.delay
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
 import train.core.BODYWEIGHT
 import train.core.BlockRole
-import train.core.RecordType
-import train.core.equipmentSteps
 import train.core.Plan
-import train.core.Workout
 import train.core.PlanStatus
+import train.core.RecordType
+import train.core.Workout
+import train.core.equipmentSteps
 import train.core.finish
 import train.core.forgottenEnd
 import train.core.monday
-import train.core.planStatus
 import train.core.snapshot
 import train.core.targetShare
-import kotlin.time.Clock
-import kotlin.time.Instant
-import kotlin.uuid.Uuid
 
 /** Текущее время, раз в секунду. */
 @Composable
@@ -81,8 +81,7 @@ fun Home(app: AppState) {
     val s = app.session
     val active = s?.active
     var forgottenDismissed by remember { mutableStateOf(false) }
-    val plans = app.cache.plans.filter { it.deletedAt == null }
-        .map { it to planStatus(it.date, it.startedAt, today) }
+    val plans = app.cache.plans.filter { it.deletedAt == null }.map { it to app.planStatus(it, today) }
 
     Page {
         Header(today.long(), "Тренировки") {
@@ -97,7 +96,7 @@ fun Home(app: AppState) {
             val end = s.forgottenEnd(now)
             if (end != null && !forgottenDismissed) {
                 Gap(12.dp)
-                Surface(Modifier.fillMaxWidth(), Color(0xFF1E2414), Color(0xFF3B4A16), 16.dp) {
+                Surface(Modifier.fillMaxWidth(), Color(0xFF1E2414), Color(0xFF3B4A16), Round.L) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         val since = active.startedAt.let { if (it.date() == today) it.clock() else it.date().dayMonth() }
                         Txt("Тренировка с $since не закрыта", T.strong)
@@ -114,21 +113,13 @@ fun Home(app: AppState) {
                     }
                 }
             }
-            Row(
-                Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Lime)
-                    .tap { app.go(Screen.Workout) }.padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            CardRow({ app.go(Screen.Workout) }, Modifier.padding(top = 12.dp), C.Lime) {
                 Box(Modifier.size(10.dp).clip(CircleShape).background(C.OnLime))
                 Txt("Тренировка идёт · ${hms(now - active.startedAt)}", ts(color = C.OnLime, weight = FontWeight.SemiBold), Modifier.weight(1f))
                 Txt("Вернуться", ts(color = C.OnLime, weight = FontWeight.SemiBold).copy(textDecoration = TextDecoration.Underline))
             }
         } else if (s?.workout != null) {
-            Row(
-                Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Panel)
-                    .tap { app.go(Screen.Finish) }.padding(horizontal = 14.dp, vertical = 12.dp),
-            ) {
+            CardRow({ app.go(Screen.Finish) }, Modifier.padding(top = 12.dp)) {
                 Txt("Тренировка завершена — итоги и комментарий", T.strong, Modifier.weight(1f))
                 Txt("Открыть", ts(color = C.Lime, weight = FontWeight.Bold))
             }
@@ -169,7 +160,7 @@ fun Home(app: AppState) {
 @Composable
 private fun TakenPlaque(n: TakenNotice, onDismiss: () -> Unit) {
     Gap(12.dp)
-    Surface(Modifier.fillMaxWidth(), Color(0xFF2A1A14), Color(0xFF5A3420), 16.dp) {
+    Surface(Modifier.fillMaxWidth(), Color(0xFF2A1A14), Color(0xFF5A3420), Round.L) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Txt("Тренировку «${n.title}» забрали ${kindText(n.kind)}", T.strong)
             Txt(
@@ -187,14 +178,9 @@ private fun TakenPlaque(n: TakenNotice, onDismiss: () -> Unit) {
 
 /** Тренировка идёт на другом устройстве: её можно забрать сюда. */
 @Composable
-private fun ElsewhereRow(w: Workout, title: String, today: kotlinx.datetime.LocalDate, onTake: () -> Unit) {
+private fun ElsewhereRow(w: Workout, title: String, today: LocalDate, onTake: () -> Unit) {
     val since = w.startedAt.let { if (it.date() == today) it.clock() else it.date().dayMonth() + " " + it.clock() }
-    Row(
-        Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Panel)
-            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+    CardRow(modifier = Modifier.padding(top = 12.dp), padding = PaddingValues(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Txt(title, T.strong, maxLines = 1)
             Txt("Идёт ${kindText(w.deviceKind)} с $since", T.meta)
@@ -220,17 +206,17 @@ fun AskSheet(app: AppState) {
         val where = kindText(other.deviceKind)
         val title = app.workoutTitle(other)
         if (a is Ask.Start) {
-            Txt("Уже идёт тренировка", ts(17.sp, weight = FontWeight.Bold))
-            Txt("«$title» — $where с $since. Забрать её сюда или начать новую? Новая не закроет ту: она так и останется идти там.", ts(14.sp, C.Soft))
+            Txt("Уже идёт тренировка", T.ask)
+            Txt("«$title» — $where с $since. Забрать её сюда или начать новую? Новая не закроет ту: она так и останется идти там.", T.note)
         } else {
-            Txt("Забрать тренировку сюда?", ts(17.sp, weight = FontWeight.Bold))
-            Txt("«$title» идёт $where с $since.", ts(14.sp, C.Soft))
+            Txt("Забрать тренировку сюда?", T.ask)
+            Txt("«$title» идёт $where с $since.", T.note)
         }
         Txt(
             "Если забрать, дальше её ведёт этот телефон. Отметки, которые там ещё не дошли до сервера, пропадут — там покажется, что тренировку забрали.",
-            ts(14.sp, C.Soft),
+            T.note,
         )
-        app.takeError?.let { Txt(it, ts(14.sp, C.Danger, FontWeight.Medium)) }
+        app.takeError?.let { Txt(it, T.error) }
         Btn(if (app.taking) "Забираю…" else "Забрать", { app.takeWorkout(other.id) }, Modifier.fillMaxWidth(), enabled = !app.taking)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Btn("Отмена", close, Modifier.weight(1f), Kind.Ghost, enabled = !app.taking)
@@ -296,10 +282,10 @@ private fun WeekStrip(app: AppState, plans: List<Pair<Plan, PlanStatus>>, today:
 
 @Composable
 private fun TodayCard(app: AppState, p: Plan, going: Boolean, onClick: () -> Unit) {
-    Surface(Modifier.metalRim(18.dp).fillMaxWidth().tap(onClick), C.Today) {
+    Surface(Modifier.metalRim(Round.L).fillMaxWidth().tap(onClick), C.Today) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             CardTitle(p.title) { if (going) AccentTag("идёт") }
-            Txt(p.blocksLine(), ts(14.sp, C.Soft))
+            Txt(p.blocksLine(), T.note)
             Txt("${p.stats()} · план от агента", T.meta)
             PlanBars(app, p, Modifier.padding(top = 10.dp).fillMaxWidth().height(40.dp))
         }
@@ -310,7 +296,7 @@ private fun TodayCard(app: AppState, p: Plan, going: Boolean, onClick: () -> Uni
 private fun DoneCard(app: AppState, p: Plan) {
     val w = app.cache.workouts.firstOrNull { it.planId == p.id }
     val minutes = w?.finishedAt?.let { ((it - w.startedAt).inWholeMinutes).toInt() }
-    Surface(Modifier.fillMaxWidth().then(if (w != null) Modifier.tap { app.go(Screen.HistoryDetail(w.id)) } else Modifier), radius = 18.dp) {
+    Surface(Modifier.fillMaxWidth().then(if (w != null) Modifier.tap { app.go(Screen.HistoryDetail(w.id)) } else Modifier), radius = Round.L) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             CardTitle(p.title) {
                 // Начата на другом устройстве и идёт там — забрать её можно строкой выше
@@ -328,7 +314,7 @@ private fun DoneCard(app: AppState, p: Plan) {
 @Composable
 private fun CardTitle(title: String?, tag: @Composable () -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Txt(title ?: "Тренировка", ts(23.sp, weight = FontWeight.Bold), Modifier.weight(1f), maxLines = 3)
+        Txt(title ?: "Тренировка", T.title, Modifier.weight(1f), maxLines = 3)
         Box(Modifier.padding(top = 5.dp)) { tag() }
     }
 }
@@ -339,11 +325,7 @@ private fun CardTitle(title: String?, tag: @Composable () -> Unit) {
  */
 @Composable
 private fun PlanCard(app: AppState, p: Plan, late: Boolean = false, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(C.Panel).tap(onClick).padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    CardRow(onClick, radius = Round.L) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Txt(p.title ?: "Тренировка", T.strong, maxLines = 2)
             val sets = p.body.blocks.sumOf { b -> b.items.sumOf { it.sets.size } }
@@ -358,13 +340,8 @@ private fun PlanCard(app: AppState, p: Plan, late: Boolean = false, onClick: () 
 
 @Composable
 fun PlanRow(date: String, title: String, trailing: @Composable () -> Unit, onClick: (() -> Unit)? = null) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.Panel)
-            .then(if (onClick != null) Modifier.tap(onClick) else Modifier).padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Txt(date, ts(13.sp, C.Muted, FontWeight.Medium), Modifier.width(76.dp))
+    CardRow(onClick) {
+        Txt(date, T.kicker, Modifier.width(76.dp))
         Txt(title, T.strong, Modifier.weight(1f))
         trailing()
     }
@@ -388,13 +365,13 @@ fun PlanView(app: AppState, id: Uuid) {
             Txt("План не найден", T.h1)
             return@Page
         }
-        val status = planStatus(p.date, p.startedAt, today)
+        val status = app.planStatus(p, today)
         val whenText = if (p.date == today) "Сегодня" else p.date.short()
         Txt("$whenText · план от агента", T.kicker)
         Txt(p.title ?: "Тренировка", T.h1, Modifier.padding(top = 2.dp))
         p.body.note?.takeIf { it.isNotBlank() }?.let {
             Gap(12.dp)
-            Surface(Modifier.fillMaxWidth(), C.Panel, radius = 12.dp) {
+            Surface(Modifier.fillMaxWidth(), C.Panel, radius = Round.M) {
                 NoteText(it, Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp))
             }
         }
@@ -414,7 +391,7 @@ fun PlanView(app: AppState, id: Uuid) {
         }
         if (other.isNotEmpty()) {
             Gap(12.dp)
-            Surface(Modifier.fillMaxWidth(), C.Panel, radius = 12.dp) {
+            Surface(Modifier.fillMaxWidth(), C.Panel, radius = Round.M) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     // Начальная расстановка — шаг без упражнения и подписи (или с подписью «Начало»)
                     val changes = other.count { it.label { "" } != "Начало" }
@@ -446,7 +423,7 @@ fun PlanView(app: AppState, id: Uuid) {
             BlockDivider(blockTitle(b.role, b.title, i), sub, tints[i])
             ReorderColumn(b.items, { it.id }, 6.dp, movable && b.items.size > 1, { from, to -> app.movePlanItem(p.id, b.id, from, to) }) { item, lifted ->
                 val ex = app.exercise(item.exerciseId)
-                Surface(Modifier.fillMaxWidth(), tints[i].card, if (lifted) tints[i].tint else tints[i].line, 12.dp) {
+                Surface(Modifier.fillMaxWidth(), tints[i].card, if (lifted) tints[i].tint else tints[i].line, Round.M) {
                     Row(Modifier.padding(start = 8.dp, top = 8.dp, bottom = 8.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Thumb(app, ex, tints[i], 40.dp, Modifier.exerciseLink(app, item.exerciseId, ex?.nameRu))
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

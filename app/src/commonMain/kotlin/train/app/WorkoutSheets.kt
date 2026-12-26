@@ -75,7 +75,7 @@ internal fun MenuSheet(
         onClose(null)
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Txt(ex?.nameRu ?: "Упражнение", ts(17.sp, weight = FontWeight.Bold), Modifier.weight(1f))
+        Txt(ex?.nameRu ?: "Упражнение", T.ask, Modifier.weight(1f))
         // Сердечко и дизлайк — сразу в шапке меню: одно касание, и лист закрывается
         IconBtn(Icon.Dislike, ::toggleDislike, 40.dp, if (item.disliked) C.Dislike else C.Muted, fill = item.disliked,
             label = if (item.disliked) "Убрать дизлайк" else "Поставить дизлайк")
@@ -125,7 +125,7 @@ internal fun MenuSheet(
 @Composable
 internal fun CommentSheet(app: AppState, b: LayoutBlock, item: LayoutItem, onDone: () -> Unit) {
     var text by remember(item.id) { mutableStateOf(item.comment.orEmpty()) }
-    Txt("Заметка к упражнению", ts(17.sp, weight = FontWeight.Bold))
+    Txt("Заметка к упражнению", T.ask)
     Txt(app.exercise(item.exerciseId)?.nameRu ?: "Упражнение", T.meta)
     TextArea(text, { text = it }, "Техника, ощущения, что поменять — прочитает агент")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -146,8 +146,8 @@ internal fun CommentSheet(app: AppState, b: LayoutBlock, item: LayoutItem, onDon
 @Composable
 internal fun RemoveSetSheet(app: AppState, b: LayoutBlock, item: LayoutItem, rows: List<SetRow>, onDone: () -> Unit) {
     val ex = app.exercise(item.exerciseId)
-    Txt("Удалить подход", ts(17.sp, weight = FontWeight.Bold))
-    Txt("${ex?.nameRu ?: "Упражнение"} · лишний исчезнет, плановый в разборе станет пропущенным", ts(14.sp, C.Soft))
+    Txt("Удалить подход", T.ask)
+    Txt("${ex?.nameRu ?: "Упражнение"} · лишний исчезнет, плановый в разборе станет пропущенным", T.note)
     Column {
         rows.forEach { row ->
             val f = row.fact?.takeIf { row.done }
@@ -175,7 +175,7 @@ internal fun removeRow(app: AppState, b: LayoutBlock, item: LayoutItem, setNo: I
 @Composable
 internal fun RemoveRowLink(setNo: Int, onClick: () -> Unit) {
     Row(
-        Modifier.padding(start = 2.dp, bottom = 4.dp).clip(RoundedCornerShape(8.dp)).tap(onClick).padding(horizontal = 6.dp, vertical = 6.dp)
+        Modifier.padding(start = 2.dp, bottom = 4.dp).clip(RoundedCornerShape(Round.S)).tap(onClick).padding(horizontal = 6.dp, vertical = 6.dp)
             .semantics { contentDescription = "Удалить подход $setNo" },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -193,7 +193,7 @@ internal fun RemoveRowLink(setNo: Int, onClick: () -> Unit) {
 internal fun AddSheet(app: AppState, title: String, onPick: (Exercise, List<SetFact>) -> Unit) {
     var q by remember { mutableStateOf("") }
     val lastSets = app.cache.lastSets
-    Txt(title, ts(17.sp, weight = FontWeight.Bold))
+    Txt(title, T.ask)
     TextArea(q, { q = it }, "Поиск по справочнику", singleLine = true, minHeight = 46.dp)
     val query = q.trim().lowercase()
     val list: List<Exercise> = if (query.isEmpty()) {

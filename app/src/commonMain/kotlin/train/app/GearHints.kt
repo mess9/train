@@ -26,12 +26,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.uuid.Uuid
 import train.core.BlockPasses
 import train.core.Dumbbell
 import train.core.Gear
 import train.core.GearMoment
 import train.core.GearPlan
 import train.core.Rebuild
+import train.core.Session
 import train.core.WorkoutLayout
 import train.core.dumbbellNeeds
 import train.core.kg
@@ -41,7 +43,6 @@ import train.core.packText
 import train.core.plateName
 import train.core.roundWeight
 import train.core.schedule
-import train.core.Session
 import train.core.weight
 
 // Подсказки сборок в плане и на тренировке (ADR 0017): что собрать в начале и что переставить
@@ -123,7 +124,7 @@ private fun minusSide(a: Dumbbell?, b: Dumbbell?, n: Int) =
 fun AssemblyCard(app: AppState, run: GearRun, titles: List<String>, tints: List<Tint>) {
     val g = run.gear
     val steps = run.plan.steps.filter { it.need != null }
-    Surface(Modifier.fillMaxWidth(), C.Panel, radius = 12.dp) {
+    Surface(Modifier.fillMaxWidth(), C.Panel, radius = Round.M) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Txt("Сборка", T.strong, Modifier.weight(1f))
@@ -138,7 +139,7 @@ fun AssemblyCard(app: AppState, run: GearRun, titles: List<String>, tints: List<
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         DumbbellArt(g, d, Modifier.weight(1f).height(56.dp))
                         Column(Modifier.width(118.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Txt((if (slots.size > 1) "${slots.size}× " else "") + "${kg(roundWeight(g.weight(d)))} кг", ts(17.sp, weight = FontWeight.Bold))
+                            Txt((if (slots.size > 1) "${slots.size}× " else "") + "${kg(roundWeight(g.weight(d)))} кг", T.ask)
                             Txt(g.handles[d.handle].name, T.small, maxLines = 2)
                         }
                     }
@@ -198,7 +199,7 @@ private fun Arrows(blocks: List<Int>, titles: List<String>, tints: List<Tint>) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         blocks.forEach { b ->
             val t = tints.getOrNull(b) ?: return@forEach
-            Surface(bg = t.card, border = t.line, radius = 8.dp) {
+            Surface(bg = t.card, border = t.line, radius = Round.S) {
                 Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Arrow(t.tint, 18.dp)
                     Txt(titles.getOrNull(b) ?: "", ts(12.sp, t.tint, FontWeight.SemiBold))
@@ -251,19 +252,19 @@ private fun DiffLines(g: Gear, from: Dumbbell?, to: Dumbbell?, size: TextUnit) {
 fun ChangePlate(app: AppState, run: GearRun, m: GearMoment, title: String, tint: Tint, onHide: () -> Unit) {
     val step = m.step ?: return
     val g = run.gear
-    Surface(Modifier.fillMaxWidth().tap { app.openBuilder(run.preset(m)) }, tint.card, tint.tint, 10.dp) {
+    Surface(Modifier.fillMaxWidth().tap { app.openBuilder(run.preset(m)) }, tint.card, tint.tint, Round.M) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Txt("Переставь перед «${m.need.at}»", ts(16.sp, tint.tint, FontWeight.Bold), Modifier.weight(1f))
+                Txt("Переставь перед «${m.need.at}»", ts(15.sp, tint.tint, FontWeight.Bold), Modifier.weight(1f))
                 Txt(title, T.small)
                 IconBtn(Icon.Close, onHide, size = 32.dp, iconSize = 18.dp, label = "Скрыть перестановку")
             }
             step.changes.groupBy { it.from to it.to }.forEach { (ft, cs) ->
                 Swap(g, cs.first(), 76.dp)
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Txt(ft.first?.let { kg(roundWeight(g.weight(it))) } ?: "пустой", ts(26.sp, C.Soft, FontWeight.Bold))
+                    Txt(ft.first?.let { kg(roundWeight(g.weight(it))) } ?: "пустой", ts(22.sp, C.Soft, FontWeight.Bold))
                     Txt("→", ts(22.sp, C.Muted, FontWeight.Bold))
-                    Txt(ft.second?.let { kg(roundWeight(g.weight(it))) + " кг" } ?: "пустой", ts(26.sp, C.Lime, FontWeight.Bold))
+                    Txt(ft.second?.let { kg(roundWeight(g.weight(it))) + " кг" } ?: "пустой", ts(22.sp, C.Lime, FontWeight.Bold))
                     Txt(
                         (if (cs.size > 1) "×${cs.size} · " else "") + g.handles[(ft.second ?: ft.first)!!.handle].name,
                         T.meta, Modifier.weight(1f).padding(bottom = 4.dp), maxLines = 2,
@@ -278,7 +279,7 @@ fun ChangePlate(app: AppState, run: GearRun, m: GearMoment, title: String, tint:
 
 /** П2: метка сборки на карточке упражнения в плане; «⇔» — перед ним перестановка. */
 @Composable
-fun AssemblyTag(app: AppState, run: GearRun, itemId: kotlin.uuid.Uuid, tint: Tint) {
+fun AssemblyTag(app: AppState, run: GearRun, itemId: Uuid, tint: Tint) {
     val mine = run.moments.filter { it.need.itemId == itemId }
     val m = mine.firstOrNull() ?: return
     val change = mine.any { it.step != null }

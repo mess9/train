@@ -29,6 +29,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.zIndex
+import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -94,7 +95,7 @@ fun <T> ReorderColumn(
         val ok = key(other)
         val step = (heights[ok] ?: 0) + gap
         val mine = (heights[k] ?: 0) + gap
-        if (kotlin.math.abs(offset) < step / 2) return
+        if (abs(offset) < step / 2) return
         val j = if (down != null) i + 1 else i - 1
         order = order.toMutableList().also { it[i] = other; it[j] = item }
         // Карточка встала на новое место — держим её под пальцем

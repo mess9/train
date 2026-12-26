@@ -1,5 +1,10 @@
 package train.app
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +19,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,8 +27,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -56,12 +62,6 @@ import train.core.restTimer
 import train.core.roundWeight
 import train.core.targetShare
 import train.core.values
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.ui.graphics.Color
 
 /**
  * Оценка = отметка. Новая отметка запускает отдых (по плану или открытый в круге) и остаётся видна
@@ -151,21 +151,23 @@ internal fun ExerciseCard(
     LaunchedEffect(rated) {
         if (rated != null && !reducedMotion()) {
             pulse.snapTo(1f)
-            pulse.animateTo(0f, tween(180))
+            pulse.animateTo(0f, tween(Motion.QUICK))
         }
         rated = null
     }
-    val rim by animateFloatAsState(if (current) 1f else 0f, tween(if (reducedMotion()) 0 else 200))
+    val rim by animateFloatAsState(if (current) 1f else 0f, motion(Motion.MOVE))
     val showRim by remember { derivedStateOf { rim > 0f } }
+    // Идёт отсчёт отдыха — движется только его полоса. Открытый отдых без отсчёта длится и сам подход: он не в счёт
+    val resting = app.rest?.until?.let { it > now } == true
     val raised = if (showRim) Modifier.graphicsLayer {
         shadowElevation = 8.dp.toPx() * rim
-        shape = RoundedCornerShape(12.dp)
-    }.livingRim(12.dp) { rim } else Modifier
-    Surface(raised.fillMaxWidth(), card, radius = if (current) 12.dp else 10.dp) {
+        shape = RoundedCornerShape(Round.M)
+    }.livingRim(Round.M, still = resting) { rim } else Modifier
+    Surface(raised.fillMaxWidth(), card, radius = Round.M) {
         Column {
             Row(Modifier.padding(start = 6.dp, top = if (current) 9.dp else 6.dp, bottom = 6.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Thumb(app, ex, tint, 40.dp, Modifier.exerciseLink(app, item.exerciseId, ex?.nameRu), grey = grey)
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).tapQuiet { haptic(Haptic.Tick); onToggle() }
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(Round.S)).tapQuiet { haptic(Haptic.Tick); onToggle() }
                     .semantics { contentDescription = description }.padding(vertical = 2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Txt(ex?.nameRu ?: "Упражнение не в справочнике", ts(if (current) 17.sp else 15.sp, if (grey) C.Done else C.Text, FontWeight.SemiBold), Modifier.weight(1f, fill = false), maxLines = 1)
@@ -190,10 +192,10 @@ internal fun ExerciseCard(
                         r == next && !waiting -> C.Lime
                         else -> C.Dash
                     }
-                    SetBar(app.setShare(item, r).barShare(), color, ring = !r.done && r == next && !waiting,
-                        flash = if (r.setNo == rated && r.done) ({ pulse.value }) else null)
+                    SetBar(app.setShare(item, r).barShare(), color, ring = !r.done && r == next && !waiting)
                 }
-                SetBars(listOf(bars), Modifier.width((bars.size * 11).coerceAtMost(66).dp).height(22.dp))
+                SetBars(listOf(bars), Modifier.width((bars.size * 11).coerceAtMost(66).dp).height(22.dp),
+                    flash = { i -> if (rows[i].done && rows[i].setNo == rated) pulse.value else 0f })
                 if (reorder) {
                     if (!first) ArrowBtn(Icon.Up, "Выше: ${ex?.nameRu.orEmpty()}") { app.act { move(bp.block.id, item.id, -1) } } else Box(Modifier.size(34.dp))
                     if (!last) ArrowBtn(Icon.Down, "Ниже: ${ex?.nameRu.orEmpty()}") { app.act { move(bp.block.id, item.id, 1) } } else Box(Modifier.size(34.dp))
@@ -203,7 +205,7 @@ internal fun ExerciseCard(
             }
             if (shown.isNotEmpty() || expanded) {
                 Column(Modifier.padding(start = 6.dp, end = 6.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    if (expanded) Txt("оценка = готово", ts(11.sp, C.Faint), Modifier.fillMaxWidth().padding(end = 2.dp), TextAlign.End)
+                    if (expanded) Txt("оценка = готово", ts(12.sp, C.Faint), Modifier.fillMaxWidth().padding(end = 2.dp), TextAlign.End)
                     shown.forEach { row ->
                         val key = rowKey(item, row.setNo)
                         if (row.done && key !in editing) {
@@ -212,7 +214,7 @@ internal fun ExerciseCard(
                                 was = short(item.recordType, row.last(s.previous)?.values).takeIf { expanded },
                                 record = row.fact?.id in recordIds,
                                 numbered = expanded,
-                                Modifier.clip(RoundedCornerShape(8.dp)).tap { onEdit(key) },
+                                Modifier.clip(RoundedCornerShape(Round.S)).tap { onEdit(key) },
                                 flash = if (rated == row.setNo) ({ pulse.value }) else null,
                             )
                         } else {
@@ -276,7 +278,7 @@ private fun DoneLine(
     ) {
         if (numbered) SetNo(row.setNo, row.fact?.doneAt?.clock(), C.Muted)
         Txt(target(type, values.target(), implements).takeIf { short(type, values) != "—" } ?: "—", ts(14.sp, C.Soft, FontWeight.SemiBold), maxLines = 1)
-        Txt(was?.takeIf { it != "—" }?.let { "было $it" }.orEmpty(), ts(12.sp, C.Muted), Modifier.weight(1f), maxLines = 1)
+        Txt(was?.takeIf { it != "—" }?.let { "было $it" }.orEmpty(), T.small, Modifier.weight(1f), maxLines = 1)
         if (record) RecordPlate()
         if (rating != null) Txt(rating.label(), ts(14.sp, lerp(rating.light(), Color.White, flash?.invoke() ?: 0f), FontWeight.Medium))
     }
@@ -309,11 +311,11 @@ private fun SetLine(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         val sub = row.fact?.takeIf { it.done }?.doneAt?.clock() ?: if (row.target == null) "доп" else null
-        if (numbered || onNo != null) Box(if (onNo != null) Modifier.clip(RoundedCornerShape(8.dp)).tap(onNo) else Modifier) { SetNo(row.setNo, sub) }
+        if (numbered || onNo != null) Box(if (onNo != null) Modifier.clip(RoundedCornerShape(Round.S)).tap(onNo) else Modifier) { SetNo(row.setNo, sub) }
         // Повторы — без единицы, как в поле рядом
         Was(short(type, row.last(previous)?.values).removeSuffix(" повт"), big)
         val height = if (big) 48.dp else 40.dp
-        val digits = if (big) 20.sp else 16.sp
+        val digits = if (big) 20.sp else 17.sp
         val key = rowKey(item, row.setNo)
         when (type) {
             RecordType.WEIGHT_REPS -> {
@@ -340,18 +342,18 @@ private fun SetLine(
 @Composable
 private fun Was(text: String, big: Boolean) {
     val size = when {
-        text.length <= 5 -> if (big) 16.sp else 14.sp
+        text.length <= 5 -> if (big) 15.sp else 14.sp
         text.length <= 7 -> 12.sp
         else -> 10.sp
     }
     Column(Modifier.width(WasW), horizontalAlignment = Alignment.CenterHorizontally) {
         Txt(text, ts(size, C.Muted, FontWeight.Medium), maxLines = 1)
-        Txt("было", ts(9.sp, C.Faint, FontWeight.Medium).copy(lineHeight = 10.sp))
+        Txt("было", T.unit)
     }
 }
 
 /** Длинное число («102,5», «12:30») мельче — иначе не влезет в колонку. */
-private fun fieldStyle(size: TextUnit, length: Int) = ts(if (length > 4) minOf(size.value, 16f).sp else size, weight = FontWeight.SemiBold)
+private fun fieldStyle(size: TextUnit, length: Int) = ts(if (length > 4) minOf(size.value, 15f).sp else size, weight = FontWeight.SemiBold)
 
 /** Поле значения: текст живёт в поле, пока набирается («12,»), в сессию уходит число. */
 @Composable
@@ -398,7 +400,7 @@ private fun RowScope.RateBtn(r: Rating, on: Boolean, height: Dp, onClick: () -> 
 @Composable
 internal fun AddButton(label: String, onClick: () -> Unit) {
     Box(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).tap(onClick).padding(10.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Round.S)).tap(onClick).padding(10.dp),
         contentAlignment = Alignment.Center,
     ) { Txt(label, ts(14.sp, C.Muted), align = TextAlign.Center) }
 }

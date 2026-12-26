@@ -29,7 +29,7 @@ internal fun ArrowBtn(icon: Icon, label: String, onClick: () -> Unit) {
 @Composable
 internal fun ReorderBar(modifier: Modifier, onCancel: () -> Unit, onKeep: () -> Unit) {
     Row(
-        modifier.padding(12.dp).clip(RoundedCornerShape(14.dp)).background(C.Bar).border(1.dp, C.Border, RoundedCornerShape(14.dp)).padding(6.dp),
+        modifier.padding(12.dp).clip(RoundedCornerShape(Round.M)).background(C.Bar).border(1.dp, C.Border, RoundedCornerShape(Round.M)).padding(6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {

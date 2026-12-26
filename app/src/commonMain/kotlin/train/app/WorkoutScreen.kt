@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,9 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.delay
@@ -152,7 +151,7 @@ fun WorkoutScreen(app: AppState) {
             // Шапка. Где можно управлять плеером (APK), его кнопки и таймер — второй строкой: в одну не влезут
             val n = s.outbox.size
             val queue: @Composable () -> Unit = {
-                if (n > 0 || app.paused) Box(Modifier.clip(RoundedCornerShape(8.dp)).tap { app.go(Screen.Settings) }) {
+                if (n > 0 || app.paused) Box(Modifier.clip(RoundedCornerShape(Round.S)).tap { app.go(Screen.Settings) }) {
                     Tag(if (app.paused) "пауза · $n" else "в очереди · $n")
                 }
             }
@@ -173,14 +172,14 @@ fun WorkoutScreen(app: AppState) {
                 ) {
                     IconBtn(Icon.Down, { app.root(Screen.Home) }, label = "Свернуть тренировку")
                     Column(Modifier.weight(1f)) {
-                        Txt(app.workoutTitle(w), ts(13.sp, C.Muted, FontWeight.Medium), maxLines = 1)
+                        Txt(app.workoutTitle(w), T.kicker, maxLines = 1)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Txt(hms(now - w.startedAt), ts(22.sp, weight = FontWeight.Bold))
+                            Txt(hms(now - w.startedAt), T.title)
                             if (!mediaKeys) queue()
                         }
                     }
                     if (!mediaKeys) timer()
-                    Btn("Завершить", {
+                    SteelBtn("Завершить", {
                         val undone = undoneCount(passes)
                         if (undone > 0) sheet = WSheet.ConfirmFinish(undone) else finishNow()
                     })
@@ -205,7 +204,7 @@ fun WorkoutScreen(app: AppState) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, bottom = if (reorder) 88.dp else 28.dp)) {
                     if (reorder) {
                         Row(
-                            Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.Panel).padding(horizontal = 14.dp, vertical = 12.dp),
+                            Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(Round.M)).background(C.Panel).padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Txt("Режим порядка: стрелки двигают упражнение в блоке", T.strong, Modifier.weight(1f))
@@ -326,14 +325,14 @@ fun WorkoutScreen(app: AppState) {
                 }
             }
             is WSheet.ConfirmFinish -> Sheet({ sheet = null }) {
-                Txt("Завершить тренировку?", ts(17.sp, weight = FontWeight.Bold))
+                Txt("Завершить тренировку?", T.ask)
                 Txt(
                     "Не отмечено ${sh.undone} ${plural(sh.undone, "подход", "подхода", "подходов")} — в разборе они будут пропущенными.",
-                    ts(14.sp, C.Soft),
+                    T.note,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Btn("Продолжить", { sheet = null }, Modifier.weight(1f), Kind.Ghost)
-                    Btn("Завершить", { sheet = null; finishNow() }, Modifier.weight(1f))
+                    SteelBtn("Завершить", { sheet = null; finishNow() }, Modifier.weight(1f).height(48.dp))
                 }
             }
         }

@@ -81,7 +81,7 @@ internal actual fun vibrate(h: Haptic) {
         Haptic.Easy -> VibrationEffect.EFFECT_CLICK
         Haptic.Normal -> VibrationEffect.EFFECT_HEAVY_CLICK
         Haptic.Hard, Haptic.Like -> VibrationEffect.EFFECT_DOUBLE_CLICK
-        Haptic.Undo, Haptic.Pass, Haptic.Finish -> null
+        Haptic.Undo, Haptic.Pass, Haptic.Finish, Haptic.Slam -> null
     }
     play(
         if (predefined != null && Build.VERSION.SDK_INT >= 29) VibrationEffect.createPredefined(predefined)

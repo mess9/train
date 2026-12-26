@@ -149,13 +149,13 @@ fun PhotoCompare(app: AppState) {
                                 selected = chosen
                                 if (!enabled) disabled()
                             }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(Modifier.fillMaxWidth().aspectRatio(0.8f).clip(RoundedCornerShape(8.dp)).background(C.Field)
-                                .border(if (chosen) 2.dp else 1.dp, if (chosen) C.Lime else C.Border, RoundedCornerShape(8.dp))) {
+                            Box(Modifier.fillMaxWidth().aspectRatio(0.8f).clip(RoundedCornerShape(Round.S)).background(C.Field)
+                                .border(if (chosen) 2.dp else 1.dp, if (chosen) C.Lime else C.Border, RoundedCornerShape(Round.S))) {
                                 val image = p.thumbs[photo.id]
                                 if (image != null) PhotoThumb(image)
                                 else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Ico(Icon.Image, 20.dp, C.Faint) }
                             }
-                            Txt("${photo.takenAt.date().dm()}.${photo.takenAt.date().year % 100}", ts(11.sp, C.Muted))
+                            Txt("${photo.takenAt.date().dm()}.${photo.takenAt.date().year % 100}", ts(12.sp, C.Muted))
                         }
                     }
                 }
@@ -178,10 +178,10 @@ fun PhotoCompare(app: AppState) {
 private fun CompareSlot(app: AppState, photo: Photo, label: String, active: Boolean, weight: Double?, select: () -> Unit, modifier: Modifier) {
     val image = app.progress.comparisonImages[photo.id]
     val error = app.progress.comparisonErrors[photo.id]
-    Column(modifier.border(if (active) 2.dp else 1.dp, if (active) C.Lime else C.Border, RoundedCornerShape(12.dp)).padding(6.dp),
+    Column(modifier.border(if (active) 2.dp else 1.dp, if (active) C.Lime else C.Border, RoundedCornerShape(Round.M)).padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Btn(label, select, Modifier.fillMaxWidth().semantics { selected = active }, if (active) Kind.ChipOn else Kind.Chip)
-        Box(Modifier.fillMaxWidth().aspectRatio(0.65f).clip(RoundedCornerShape(8.dp)).background(C.Field)
+        Box(Modifier.fillMaxWidth().aspectRatio(0.65f).clip(RoundedCornerShape(Round.S)).background(C.Field)
             .tap { app.progress.open(photo.id) }
             // Мост браузера удерживает текст удалённого дочернего узла в кнопке: ошибка висела бы и
             // после загрузки. Поэтому у кнопки только своя подпись, а ошибка — отдельной строкой ниже.

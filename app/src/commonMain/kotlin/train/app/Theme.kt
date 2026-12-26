@@ -8,26 +8,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.layout.offset
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.Velocity
-import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -35,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,14 +36,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -63,19 +56,27 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import train.core.BlockRole
 import train.core.Rating
 import train.core.TimeInput
@@ -96,7 +97,7 @@ object C {
     /** Утопленное поле значения. */
     val Well = Color(0xFF0F1216)
     val Line = Color(0x12FFFFFF)
-    /** Светлый металл: шапка рекордного столбика. */
+    /** Рекорд: кубок и шапка столбика — светлый металл, отдельно от оценки подхода. */
     val Silver = Color(0xFFEEF1F4)
     /** Кнопка без акцента. */
     val Key = Color(0xFF2C3036)
@@ -112,20 +113,28 @@ object C {
     val Normal = Color(0xFF7DBD92)
     val Hard = Color(0xFFDD8583)
     /** Исход упражнения в итогах и истории: сделано — зелёный, частично или замена — жёлтый. */
-    val Good = Color(0xFF7DBD92)
+    val Good = Normal
     val Warn = Color(0xFFDDBB66)
     /** Удаление и «убрать»: красный, как «тяжело». */
-    val Danger = Color(0xFFDD8583)
-    val Heart = Color(0xFFE99A98)
+    val Danger = Hard
+    val Heart = Rating.HARD.light()
     val Dislike = Color(0xFFE0BB66)
-    /** Рекорды — золотые, отдельно от оценки подхода. */
-    val Record = Color(0xFFE0BB66)
     /** Выполненное: серый текст и фон карточки. */
     val Done = Color(0xFF6B7078)
     val DoneCard = Color(0xCC16171A)
     val DoneLine = Color(0xFF26282C)
     val NextLine = Color(0xFF5E7A1F)
     val Thumb = Color(0xFFF2F2F0)
+    /** Тень под кромкой утопленного и слабый свет на грани. */
+    val Shade = Color(0x80000000)
+    val Glare = Color(0x14FFFFFF)
+}
+
+/** Скругления: кнопки и поля, строки и плитки, карточки и листы. Мельче — только штрихи и метки на графиках. */
+object Round {
+    val S = 8.dp
+    val M = 12.dp
+    val L = 18.dp
 }
 
 /** Оттенок блока: заголовок, фон карточек, линии. */
@@ -197,6 +206,7 @@ fun Rating.letter() = when (this) {
 
 // Текст
 
+/** Кегли текста: 10 · 12 · 13 · 14 · 15 · 17 · 22 · 28. Крупнее и 20 — только цифры: поле подхода, отдых, вес, таймер. */
 fun ts(size: TextUnit = 15.sp, color: Color = C.Text, weight: FontWeight = FontWeight.Normal) =
     TextStyle(color = color, fontSize = size, fontWeight = weight, lineHeight = size * 1.35)
 
@@ -209,6 +219,16 @@ object T {
     val label = ts(13.sp, C.Muted, FontWeight.SemiBold)
     val meta = ts(13.sp, C.Muted)
     val small = ts(12.sp, C.Muted)
+    val title = ts(22.sp, weight = FontWeight.Bold)
+    /** Вопрос листа. */
+    val ask = ts(17.sp, weight = FontWeight.Bold)
+    /** Пояснение в листе и карточке. */
+    val note = ts(14.sp, C.Soft)
+    val error = ts(14.sp, C.Danger, FontWeight.Medium)
+    /** Подписи осей графика. */
+    val axis = ts(10.sp, C.Faint)
+    /** Единица под числом: «кг», «повт», «было». */
+    val unit = ts(9.sp, C.Faint, FontWeight.Medium).copy(lineHeight = 10.sp)
 }
 
 @Composable
@@ -246,6 +266,7 @@ enum class Icon(vararg val paths: String) {
     Calendar("M4 6h16v14H4z", "M4 10h16", "M8 3.5v4", "M16 3.5v4"),
     Check("M5 12.5l4.5 4.5L19 7"),
     ArrowUp("M12 19V5", "M6 11l6-6 6 6"),
+    ArrowDown("M12 5v14", "M6 13l6 6 6-6"),
     Close("M6 6l12 12", "M18 6L6 18"),
     Trash("M4.5 7h15", "M9.5 7V4.5h5V7", "M6.5 7l1 13h9l1-13", "M10 11v5", "M14 11v5"),
     Next("M9 6l6 6-6 6"),
@@ -268,7 +289,7 @@ fun Ico(icon: Icon, size: Dp = 22.dp, color: Color = C.Soft, stroke: Float = 2f,
     val paths = remember(icon) { icon.paths.map { PathParser().parsePathString(it).toPath() } }
     Canvas(Modifier.size(size)) {
         val k = this.size.width / 24f
-        scale(k, k, pivot = androidx.compose.ui.geometry.Offset.Zero) {
+        scale(k, k, pivot = Offset.Zero) {
             paths.forEach {
                 if (fill) drawPath(it, color)
                 drawPath(it, color, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
@@ -341,7 +362,7 @@ fun Surface(
     modifier: Modifier = Modifier,
     bg: Color = C.Panel,
     border: Color? = null,
-    radius: Dp = 18.dp,
+    radius: Dp = Round.L,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(radius)
@@ -370,14 +391,63 @@ fun Header(kicker: String, title: String, trailing: @Composable RowScope.() -> U
 
 /** Место на экране то же, что с отступами снаружи, но нажимается вся полоса — под палец, а не под иконку. */
 @Composable
-fun BackLink(label: String, onClick: () -> Unit) {
+fun BackLink(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Row(
-        Modifier.clip(RoundedCornerShape(8.dp)).tap(onClick).padding(start = 2.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
+        modifier.clip(RoundedCornerShape(Round.S)).tap(onClick).padding(start = 2.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Ico(Icon.Back, 18.dp, C.Muted)
         Txt(label, ts(color = C.Muted, weight = FontWeight.Medium))
+    }
+}
+
+/** Строка раскрывает то, что под ней; [note] — справа, перед стрелкой. */
+@Composable
+fun Expander(title: String, open: Boolean, onToggle: () -> Unit, style: TextStyle = T.strong, note: String? = null) {
+    Row(
+        Modifier.fillMaxWidth().tap(onToggle).padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Txt(title, style, Modifier.weight(1f))
+        if (note != null) Txt(note, T.meta)
+        Ico(if (open) Icon.Up else Icon.Down, 18.dp)
+    }
+}
+
+/** Карточка в одну строку: план, замер, незакрытая тренировка. */
+@Composable
+fun CardRow(
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    bg: Color = C.Panel,
+    radius: Dp = Round.M,
+    padding: PaddingValues = PaddingValues(14.dp),
+    content: @Composable RowScope.() -> Unit,
+) = Row(
+    modifier.fillMaxWidth().clip(RoundedCornerShape(radius)).background(bg)
+        .then(if (onClick != null) Modifier.tap(onClick) else Modifier).padding(padding),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+    content = content,
+)
+
+/**
+ * Один вариант из нескольких: утопленная дорожка на всю ширину, выбранный приподнят и подписан
+ * лаймом. Тише [Kind.ChipOn]: рядом с главным на экране не спорит.
+ */
+@Composable
+fun Segments(labels: List<String>, on: Int, modifier: Modifier = Modifier, onPick: (Int) -> Unit) {
+    Row(modifier.fillMaxWidth().recessed(radius = Round.M).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        labels.forEachIndexed { k, label ->
+            val pick = { onPick(k) }
+            Box(
+                Modifier.weight(1f).then(if (k == on) Modifier.tactile(C.Key, onClick = pick) else Modifier.clip(RoundedCornerShape(Round.S)).tap(pick))
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) { Txt(label, ts(14.sp, if (k == on) C.Lime else C.Muted, FontWeight.SemiBold), maxLines = 1) }
+        }
     }
 }
 
@@ -392,7 +462,7 @@ fun GroupLabel(title: String) = Txt(title, T.label, Modifier.padding(top = 22.dp
 fun IconBtn(icon: Icon, onClick: () -> Unit, size: Dp = 44.dp, color: Color = C.Soft, fill: Boolean = false, iconSize: Dp = 22.dp, label: String? = null) {
     // Подпись — для экранного диктора и e2e-тестов: у иконки нет текста, по которому её найти
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(12.dp)).tap(onClick)
+        Modifier.size(size).clip(RoundedCornerShape(Round.M)).tap(onClick)
             .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier),
         contentAlignment = Alignment.Center,
     ) { Ico(icon, iconSize, color, fill = fill) }
@@ -428,7 +498,7 @@ fun NumField(
     modifier: Modifier = Modifier,
     decimal: Boolean = false,
     placeholder: String = "",
-    style: TextStyle = ts(16.sp, weight = FontWeight.SemiBold),
+    style: TextStyle = ts(17.sp, weight = FontWeight.SemiBold),
     align: TextAlign = TextAlign.Center,
     bg: Color = C.Well,
     /** Единица мелко под числом: «кг», «повт» — колонка понятна без шапки. */
@@ -466,7 +536,7 @@ fun TimeField(
     seconds: Int?,
     onSeconds: (Int?) -> Unit,
     modifier: Modifier = Modifier,
-    style: TextStyle = ts(16.sp, weight = FontWeight.SemiBold),
+    style: TextStyle = ts(17.sp, weight = FontWeight.SemiBold),
     bg: Color = C.Well,
     unit: String? = null,
 ) {
@@ -510,7 +580,7 @@ private fun FieldBox(empty: Boolean, placeholder: String, style: TextStyle, alig
                 if (empty && placeholder.isNotEmpty()) Txt(placeholder, style.copy(color = C.Faint, textAlign = align), Modifier.fillMaxWidth())
                 inner()
             }
-            if (unit != null) Txt(unit, ts(9.sp, C.Faint, FontWeight.Medium).copy(lineHeight = 10.sp), align = TextAlign.Center)
+            if (unit != null) Txt(unit, T.unit, align = TextAlign.Center)
         }
     }
 }
@@ -612,7 +682,7 @@ fun Sheet(onDismiss: () -> Unit, dismissEnabled: Boolean = true, content: @Compo
                 .onSizeChanged { height = it.height }
                 .offset { IntOffset(0, drag.roundToInt()) }
                 .nestedScroll(swipe)
-                .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)).background(C.Card)
+                .clip(RoundedCornerShape(topStart = Round.L, topEnd = Round.L)).background(C.Card)
                 .tapQuiet {} // тап по листу не закрывает его
                 .verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, bottom = 22.dp),

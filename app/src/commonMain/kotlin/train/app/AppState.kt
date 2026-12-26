@@ -40,6 +40,7 @@ import train.core.Me
 import train.core.Measurement
 import train.core.Plan
 import train.core.PlanPut
+import train.core.PlanStatus
 import train.core.Profile
 import train.core.Records
 import train.core.ServerInfo
@@ -47,8 +48,8 @@ import train.core.Session
 import train.core.SetFact
 import train.core.StatsPeriod
 import train.core.Workout
-import train.core.WorkoutLayout
 import train.core.WorkoutBars
+import train.core.WorkoutLayout
 import train.core.WorkoutVolume
 import train.core.accepted
 import train.core.bodyweightFor
@@ -57,6 +58,7 @@ import train.core.conflict
 import train.core.measure
 import train.core.moveItem
 import train.core.newId
+import train.core.planStatus
 import train.core.presets
 import train.core.snapshot
 import train.core.start
@@ -397,6 +399,15 @@ class AppState(private val scope: CoroutineScope) {
     }
 
     fun plan(id: Uuid?): Plan? = id?.let { pid -> cache.plans.firstOrNull { it.id == pid } }
+
+    /**
+     * Состояние плана с учётом тренировок на этом устройстве: отметку «начат» план получает от сервера
+     * только при следующем обновлении, а сделанным он должен стать сразу, в том числе без связи.
+     */
+    fun planStatus(p: Plan, today: LocalDate = today()): PlanStatus {
+        val own = (listOfNotNull(session?.workout) + cache.workouts).firstOrNull { it.planId == p.id && !it.deleted }
+        return planStatus(p.date, p.startedAt ?: own?.startedAt, today)
+    }
 
     fun workoutTitle(w: Workout?): String = plan(w?.planId)?.title ?: "Тренировка"
 

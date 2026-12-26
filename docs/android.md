@@ -42,6 +42,18 @@
   `Medium_Phone_API_37.0`: «Настройки» → «Дать доступ» → два диалога, затем в
   `adb logcat | grep WM-` — `Worker result SUCCESS … HealthWorker`. Данных Health Connect там нет: «отправлено 0».
 
+## Замер расхода на телефоне
+
+- Боевое приложение не трогай: во временной копии репо release-сборка с `applicationIdSuffix = ".perf"`,
+  подписью `debug` и `<profileable android:shell="true" />`; сервер — стенд e2e через `adb reverse`.
+  Перед установкой спроси владельца, после замера — `adb uninstall` и `adb reverse --remove`.
+- Кадры — `dumpsys gfxinfo <пакет> reset`, через 8 с `Total frames rendered`; процессор — разница
+  `utime + stime` из `/proc/<pid>/stat` (тик — 10 мс), отдельно `surfaceflinger`. Нажатия — по
+  `uiautomator dump`. На кабеле телефон заряжается, ток батареи не показателен.
+- Экран 120 Гц: `animate*` и голый `withFrameMillis` дают 120 кадров/с. Ориентир на Galaxy S25, доля
+  одного ядра: 120 кадров/с — около 50%, 15 — около 10%, без движения — 2%. Бесконечной анимации нужен
+  свой предел кадров, а кадр должен читать только рисунок: чтение в композиции пересобирает экран.
+
 ## Выгрузки здоровья
 
 Выгрузка Health Connect (zip с SQLite) — недоверенный файл: отдельная пустая папка, Python

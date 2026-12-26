@@ -160,14 +160,14 @@ fun HistoryDetail(app: AppState, id: Uuid) {
 /** «Удалить насовсем»: подходы стираются и на сервере, замеры и фото остаются без привязки. */
 @Composable
 private fun EraseSheet(app: AppState, w: Workout, onCancel: () -> Unit, onDone: () -> Unit) {
-    Txt("Удалить тренировку насовсем?", ts(17.sp, weight = FontWeight.Bold))
+    Txt("Удалить тренировку насовсем?", T.ask)
     Txt(
         "${(w.date ?: w.startedAt.date()).long()} · ${app.workoutTitle(w)}. Подходы, оценки и заметки сотрутся на телефоне и на " +
             "сервере, без корзины — вернуть не получится. Замеры и фото останутся, но без привязки к тренировке; план, " +
             "по которому она шла, снова станет не начатым.",
-        ts(14.sp, C.Soft),
+        T.note,
     )
-    app.eraseError?.let { Txt(it, ts(14.sp, C.Danger, FontWeight.Medium)) }
+    app.eraseError?.let { Txt(it, T.error) }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Btn("Отмена", onCancel, Modifier.weight(1f), Kind.Ghost, enabled = !app.erasing)
         DangerBtn(if (app.erasing) "Удаляю…" else "Удалить", Modifier.weight(1f), enabled = !app.erasing) { app.eraseWorkout(w.id, onDone) }
@@ -190,7 +190,7 @@ private fun DangerBtn(label: String, modifier: Modifier = Modifier, enabled: Boo
 @Composable
 private fun EraseLink(onClick: () -> Unit) {
     Row(
-        Modifier.padding(top = 28.dp).clip(RoundedCornerShape(10.dp)).tap(onClick).padding(horizontal = 6.dp, vertical = 8.dp),
+        Modifier.padding(top = 28.dp).clip(RoundedCornerShape(Round.M)).tap(onClick).padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -226,7 +226,7 @@ private fun HistoryPage(app: AppState, id: Uuid, w: Workout?, c: Comparison?, on
         val ms = (c?.measurements ?: app.cache.measurements.filter { it.workoutId == id && !it.deleted }).sortedBy { it.type != BODYWEIGHT }
         if (ms.isNotEmpty()) {
             Gap(12.dp)
-            Surface(Modifier.fillMaxWidth(), C.Panel, radius = 12.dp) {
+            Surface(Modifier.fillMaxWidth(), C.Panel, radius = Round.M) {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Ico(Icon.Scale, 20.dp, C.Lime)
                     Column(Modifier.weight(1f)) {
@@ -238,10 +238,10 @@ private fun HistoryPage(app: AppState, id: Uuid, w: Workout?, c: Comparison?, on
         }
         w.comment?.takeIf { it.isNotBlank() }?.let {
             Gap(10.dp)
-            Surface(Modifier.fillMaxWidth(), C.Panel, radius = 12.dp) {
+            Surface(Modifier.fillMaxWidth(), C.Panel, radius = Round.M) {
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Ico(Icon.Note, 18.dp, C.Muted)
-                    Txt(it, ts(14.sp, C.Soft), Modifier.weight(1f))
+                    Txt(it, T.note, Modifier.weight(1f))
                 }
             }
         }
@@ -300,7 +300,7 @@ private fun ExerciseCard(app: AppState, item: ItemComparison, tint: Tint) {
     val type = item.sets.firstNotNullOfOrNull { it.fact?.recordType } ?: ex?.recordType ?: RecordType.WEIGHT_REPS
     val out = item.outcome
     val grey = out == ItemOutcome.SKIPPED || out == ItemOutcome.REMOVED
-    Surface(Modifier.fillMaxWidth(), radius = 14.dp) {
+    Surface(Modifier.fillMaxWidth(), radius = Round.M) {
         Column(Modifier.padding(top = 10.dp, bottom = 8.dp)) {
             Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Thumb(app, ex, tint, 48.dp, Modifier.exerciseLink(app, item.exerciseId, item.name ?: ex?.nameRu), grey = grey)
@@ -335,7 +335,7 @@ private fun ExerciseCard(app: AppState, item: ItemComparison, tint: Tint) {
                         Box(Modifier.width(6.dp))
                     }
                 }
-                f?.note?.takeIf { it.isNotBlank() }?.let { Txt(it, ts(12.sp, C.Muted), Modifier.padding(start = 40.dp, end = 12.dp, bottom = 2.dp)) }
+                f?.note?.takeIf { it.isNotBlank() }?.let { Txt(it, T.small, Modifier.padding(start = 40.dp, end = 12.dp, bottom = 2.dp)) }
             }
             item.note?.takeIf { it.isNotBlank() }?.let {
                 Txt("План: $it", T.small, Modifier.padding(start = 12.dp, end = 12.dp, top = 6.dp))

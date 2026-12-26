@@ -16,21 +16,30 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToLong
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
+import kotlin.uuid.Uuid
 import train.core.BODYWEIGHT
 import train.core.Comparison
 import train.core.ItemComparison
 import train.core.ItemOutcome
 import train.core.Measurement
+import train.core.Rating
 import train.core.RecordType
 import train.core.SetValues
 import train.core.Totals
@@ -45,26 +54,18 @@ import train.core.outcome
 import train.core.outcomes
 import train.core.setRecords
 import train.core.setShares
-import kotlin.math.roundToLong
-import kotlin.time.Clock
-import kotlin.time.Duration.Companion.seconds
-import kotlin.uuid.Uuid
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 
 // Итог тренировки: одна сводка, сердечки, комментарий, вес и фото — всё к этой тренировке
 
 @Composable
 fun StatTile(label: String, value: String, modifier: Modifier, icon: Icon? = null) {
-    Surface(modifier, radius = 14.dp) {
+    Surface(modifier, radius = Round.M) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (icon != null) Ico(icon, 14.dp, C.Muted)
-                Txt(label, ts(12.sp, C.Muted), maxLines = 1)
+                Txt(label, T.small, maxLines = 1)
             }
-            Txt(value, ts(19.sp, weight = FontWeight.Bold), maxLines = 1)
+            Txt(value, ts(17.sp, weight = FontWeight.Bold), maxLines = 1)
         }
     }
 }
@@ -166,29 +167,25 @@ fun Finish(app: AppState) {
     LaunchedEffect(Unit) { app.progress.loadPhotos() }
     var text by remember(w.id) { mutableStateOf(w.comment.orEmpty()) }
 
-
     val bars = rememberFinishBars(app, w, c)
     val groups = remember(bars) { bars.values.toList() }
     val motion = rememberFinishMotion(app, w.id, groups)
     var expanded by rememberSaveable(w.id.toString()) { mutableStateOf(false) }
     Page {
-        Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Box(Modifier.graphicsLayer {
-                        val t = motion.check
-                        alpha = t
-                        scaleX = if (t < 0.7f) 0.4f + t else 1f + (1f - t) / 3
-                        scaleY = scaleX
-                    }) { Ico(Icon.Check, 16.dp, C.Lime) }
-                    Txt("Тренировка завершена", T.kicker)
-                }
-                Txt(app.workoutTitle(w), ts(23.sp, weight = FontWeight.Bold))
-                Txt(w.startedAt.date().short() + " · " + w.startedAt.clock() + "–" + w.finishedAt!!.clock(), T.meta)
+        Column(Modifier.padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(Modifier.graphicsLayer {
+                    val t = motion.check
+                    alpha = t
+                    scaleX = if (t < 0.7f) 0.4f + t else 1f + (1f - t) / 3
+                    scaleY = scaleX
+                }) { Ico(Icon.Check, 16.dp, C.Lime) }
+                Txt("Тренировка завершена", T.kicker)
             }
-            Btn("Готово", { app.leaveFinished(Screen.Home) })
+            Txt(app.workoutTitle(w), T.title)
+            Txt(w.startedAt.date().short() + " · " + w.startedAt.clock() + "–" + w.finishedAt!!.clock(), T.meta)
         }
-        if (bars.isNotEmpty()) SetBars(groups, Modifier.padding(top = 20.dp).fillMaxWidth().height(92.dp), motion = motion)
+        if (bars.isNotEmpty()) FinishBars(groups, motion, Modifier.padding(top = 20.dp).fillMaxWidth().height(92.dp))
         FinishTotals(c.totals, motion)
         if (c.outcomes().keys.any { it != ItemOutcome.DONE }) {
             Gap(12.dp)
@@ -199,13 +196,9 @@ fun Finish(app: AppState) {
         val items = c.blocks.flatMap { it.items }
         Gap(16.dp)
         RowLine()
-        Row(Modifier.fillMaxWidth().tap { expanded = !expanded }.padding(vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Txt("Упражнения · ${items.size}", T.strong, Modifier.weight(1f))
-            val rated = items.count { it.liked || it.disliked }
-            Txt(if (rated == 0) "Оценить" else "Оценено $rated из ${items.size}", T.meta)
-            Ico(if (expanded) Icon.Up else Icon.Down, 18.dp)
-        }
+        val rated = items.count { it.liked || it.disliked }
+        Expander("Упражнения · ${items.size}", expanded, { expanded = !expanded },
+            note = if (rated == 0) "Оценить" else "Оценено $rated из ${items.size}")
         RowLine()
         if (expanded) Surface(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
@@ -342,7 +335,7 @@ private fun RecordRow(name: String, label: String, value: String, before: String
             Txt(name, T.strong, maxLines = 2)
             Txt("было $before", T.meta)
         }
-        Txt(value, ts(19.sp, weight = FontWeight.Bold).silver(Color(0xFFF4F6F8)), maxLines = 1)
+        Txt(value, ts(17.sp, weight = FontWeight.Bold).silver(Color(0xFFF4F6F8)), maxLines = 1)
     }
 }
 
@@ -363,7 +356,7 @@ private fun FinishItem(app: AppState, item: ItemComparison, tint: Tint, bars: Li
             }
         }
         LikeBtn(Icon.Dislike, "Дизлайк: $name", item.disliked, Color(0xFF4A4028), C.Dislike, onDislike)
-        LikeBtn(Icon.Heart, "Сердечко: $name", item.liked, Color(0xFF4A2C2E), C.Heart, onLike)
+        LikeBtn(Icon.Heart, "Сердечко: $name", item.liked, Rating.HARD.dim(), C.Heart, onLike)
     }
 }
 
@@ -386,7 +379,7 @@ fun WorkoutWeight(app: AppState, w: Workout) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         NumField(
             value, { value = it }, Modifier.weight(1f).height(48.dp), decimal = true,
-            placeholder = before?.let { num(it.value) } ?: "—", style = ts(18.sp, weight = FontWeight.SemiBold), unit = "кг",
+            placeholder = before?.let { num(it.value) } ?: "—", style = ts(17.sp, weight = FontWeight.SemiBold), unit = "кг",
         )
         Btn(
             if (mine != null && parsed == mine.value) "Записан" else if (mine != null) "Исправить" else "Записать",

@@ -2,13 +2,14 @@ package train.app
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
@@ -25,6 +26,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.DrawResult
+import androidx.compose.ui.draw.CacheDrawScope
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -51,6 +54,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -68,10 +72,8 @@ import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlinx.coroutines.delay
-import train.core.BlockRole
-import train.core.Rating
 
-// Материал экранов: гладкий фон, тактильные кнопки, утопленные поля, металл, столбики подходов
+// Материал экранов: гладкий фон, тактильные кнопки, утопленные поля, металл
 
 /** Два мягких пятна фона: у верхнего левого края и у нижнего правого. */
 data class Glow(val top: Color, val bottom: Color)
@@ -137,7 +139,7 @@ private fun DrawScope.spot(color: Color, center: Offset, rx: Float, ry: Float) =
  * на 1 dp. Отклик пальцу ([Haptic.Tick]) — как у [tap]. [held] — залипла: утоплена, пока включена.
  */
 @Composable
-fun Modifier.tactile(base: Color, radius: Dp = 8.dp, enabled: Boolean = true, held: Boolean = false,
+fun Modifier.tactile(base: Color, radius: Dp = Round.S, enabled: Boolean = true, held: Boolean = false,
     source: MutableInteractionSource = remember { MutableInteractionSource() }, onClick: () -> Unit,
 ): Modifier {
     val touched by source.collectIsPressedAsState()
@@ -179,51 +181,56 @@ private fun DrawScope.face(base: Color, r: Float, pressed: Boolean) {
 }
 
 /** Поле, утопленное в карточку: тень под верхней кромкой и тонкий контур. */
-fun Modifier.recessed(bg: Color = C.Well, radius: Dp = 8.dp): Modifier = clip(RoundedCornerShape(radius)).background(bg).drawBehind {
-    drawRect(Brush.verticalGradient(listOf(Color(0x80000000), Color.Transparent), 0f, 4.dp.toPx()), size = Size(size.width, 4.dp.toPx()))
+fun Modifier.recessed(bg: Color = C.Well, radius: Dp = Round.S): Modifier = clip(RoundedCornerShape(radius)).background(bg).drawBehind {
+    drawRect(Brush.verticalGradient(listOf(C.Shade, Color.Transparent), 0f, 4.dp.toPx()), size = Size(size.width, 4.dp.toPx()))
     val px = 1.dp.toPx()
-    drawRoundRect(Color(0x14FFFFFF), Offset(px / 2, px / 2), Size(size.width - px, size.height - px), CornerRadius(radius.toPx() - px / 2), style = Stroke(px))
+    drawRoundRect(C.Glare, Offset(px / 2, px / 2), Size(size.width - px, size.height - px), CornerRadius(radius.toPx() - px / 2), style = Stroke(px))
 }
 
 /**
  * Насечка — косая сетка, как на грифе: тёмная бороздка и светлая грань. Только там, где нет текста:
  * [clear] — доля ширины от края, к которой сетка сходит на нет; 0 — ровная по всей площади.
  */
-fun Modifier.knurled(step: Dp = 9.dp, clear: Float = 0.24f): Modifier = drawWithCache {
-    val s = step.toPx()
-    val w = 0.8.dp.toPx()
-    val lines = Path().apply {
-        var x = -size.height
-        while (x < size.width) {
-            moveTo(x, 0f); lineTo(x + size.height, size.height)
-            moveTo(x + size.height, 0f); lineTo(x, size.height)
-            x += s
+fun Modifier.knurled(step: Dp = 9.dp, clear: Float = 0.24f): Modifier = drawWithCache(Knurl(step, clear))
+
+/** Класс, а не лямбда: равные насечки равны, и картинка сетки переживает пересборку экрана — та бывает раз в секунду. */
+private data class Knurl(val step: Dp, val clear: Float) : (CacheDrawScope) -> DrawResult {
+    override fun invoke(scope: CacheDrawScope): DrawResult = with(scope) {
+        val s = step.toPx()
+        val w = 0.8.dp.toPx()
+        val lines = Path().apply {
+            var x = -size.height
+            while (x < size.width) {
+                moveTo(x, 0f); lineTo(x + size.height, size.height)
+                moveTo(x + size.height, 0f); lineTo(x, size.height)
+                x += s
+            }
         }
+        fun ink(c: Color) = if (clear <= 0f) SolidColor(c) else Brush.horizontalGradient(
+            0f to c, clear to Color.Transparent, 1 - clear to Color.Transparent, 1f to c,
+        )
+        val groove = ink(Color(0x73000000))
+        val edge = ink(Color(0x1FFFFFFF))
+        // Сотня косых линий на каждый кадр маятника роняла частоту: сетка рисуется раз, дальше — картинка
+        val image = ImageBitmap(ceil(size.width).toInt().coerceAtLeast(1), ceil(size.height).toInt().coerceAtLeast(1))
+        CanvasDrawScope().draw(this, layoutDirection, Canvas(image), size) {
+            translate(0f, w) { drawPath(lines, edge, style = Stroke(w)) }
+            drawPath(lines, groove, style = Stroke(w))
+        }
+        // Кистью, а не drawImage: в вебе тот грузит картинку в видеокарту заново на каждый кадр
+        val brush = ShaderBrush(ImageShader(image))
+        onDrawBehind { drawRect(brush) }
     }
-    fun ink(c: Color) = if (clear <= 0f) SolidColor(c) else Brush.horizontalGradient(
-        0f to c, clear to Color.Transparent, 1 - clear to Color.Transparent, 1f to c,
-    )
-    val groove = ink(Color(0x73000000))
-    val edge = ink(Color(0x1FFFFFFF))
-    // Сотня косых линий на каждый кадр маятника роняла частоту: сетка рисуется раз, дальше — картинка
-    val image = ImageBitmap(ceil(size.width).toInt().coerceAtLeast(1), ceil(size.height).toInt().coerceAtLeast(1))
-    CanvasDrawScope().draw(this, layoutDirection, Canvas(image), size) {
-        translate(0f, w) { drawPath(lines, edge, style = Stroke(w)) }
-        drawPath(lines, groove, style = Stroke(w))
-    }
-    // Кистью, а не drawImage: в вебе тот грузит картинку в видеокарту заново на каждый кадр
-    val brush = ShaderBrush(ImageShader(image))
-    onDrawBehind { drawRect(brush) }
 }
 
 /** Пустое место: данных ещё нет. Утопленная плашка с насечкой по краям. */
 @Composable
 fun Blank(text: String, modifier: Modifier = Modifier) = Box(
-    modifier.fillMaxWidth().heightIn(min = 72.dp).recessed(radius = 12.dp).knurled(clear = 0.2f).padding(horizontal = 56.dp, vertical = 14.dp),
+    modifier.fillMaxWidth().heightIn(min = 72.dp).recessed(radius = Round.M).knurled(clear = 0.2f).padding(horizontal = 56.dp, vertical = 14.dp),
     contentAlignment = Alignment.Center,
 ) { Txt(text, T.meta.copy(textAlign = TextAlign.Center)) }
 
-// Металл — акцент: не больше двух-трёх на экран, на кнопках его нет
+// Металл — акцент: не больше двух-трёх на экран. Из кнопок он только на «Завершить»
 
 /** Линейный градиент под углом CSS: линия через центр, концы — на углах прямоугольника. */
 fun metal(angle: Float, vararg stops: Pair<Float, Color>): Brush = object : ShaderBrush() {
@@ -241,16 +248,18 @@ fun metal(angle: Float, vararg stops: Pair<Float, Color>): Brush = object : Shad
 
 private fun Float.toRadians() = this * PI.toFloat() / 180f
 
-private val rim = metal(
-    125f, 0f to Color(0xFFE8EBEE), 0.2f to Color(0xFF6B727B), 0.42f to Color(0xFF33383F),
+/** Серебро кромки: карточки, плиты, роза и силуэт тела. */
+internal val silverStops = arrayOf(
+    0f to Color(0xFFE8EBEE), 0.2f to Color(0xFF6B727B), 0.42f to Color(0xFF33383F),
     0.6f to Color(0xFF3A4047), 0.8f to Color(0xFFA4ABB4), 1f to Color(0xFF4A5058),
 )
+internal val rim = metal(125f, *silverStops)
 
 /** Серебряная кромка: сегодняшнее, текущее, рекордное. */
-fun Modifier.metalRim(radius: Dp, brush: Brush = rim): Modifier = drawWithContent {
+fun Modifier.metalRim(radius: Dp): Modifier = drawWithContent {
     drawContent()
     val px = 1.dp.toPx()
-    drawRoundRect(brush, Offset(px / 2, px / 2), Size(size.width - px, size.height - px), CornerRadius(radius.toPx() - px / 2), style = Stroke(px))
+    drawRoundRect(rim, Offset(px / 2, px / 2), Size(size.width - px, size.height - px), CornerRadius(radius.toPx() - px / 2), style = Stroke(px))
 }
 
 private const val RIM_TURN_MS = 12_000L
@@ -259,13 +268,14 @@ private const val RIM_TURN_MS = 12_000L
  * Живая кромка текущего упражнения: блик медленно обходит карточку, будто вокруг ведут лампой.
  * Экран на тренировке горит часами, поэтому кадров около 15 в секунду: на такой скорости
  * разницы не видно, а каждая перерисовка — это весь холст, то есть батарея. Свёрнутое приложение кадров не получает и стоит.
+ * [still] — блик замер, где был; дальше пойдёт с того же места.
  */
 @Composable
-fun Modifier.livingRim(radius: Dp, width: Dp = 1.75.dp, opacity: () -> Float = { 1f }): Modifier {
+fun Modifier.livingRim(radius: Dp, still: Boolean = false, width: Dp = 1.75.dp, opacity: () -> Float = { 1f }): Modifier {
     var turn by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
-        if (reducedMotion()) return@LaunchedEffect
-        val start = withFrameMillis { it }
+    LaunchedEffect(still) {
+        if (still || reducedMotion()) return@LaunchedEffect
+        val start = withFrameMillis { it } - (turn * RIM_TURN_MS).toLong()
         while (true) {
             delay(60)
             withFrameMillis { turn = (it - start) % RIM_TURN_MS / RIM_TURN_MS.toFloat() }
@@ -292,38 +302,75 @@ private val livingStops = arrayOf(
 fun TextStyle.silver(from: Color = Color.White, to: Color = Color(0xFF8B939D)): TextStyle =
     copy(brush = metal(175f, 0f to from, 0.25f to from, 0.85f to to, 1f to to))
 
-private val slab = metal(165f, 0f to Color(0xFF2B3037), 0.45f to Color(0xFF14171B), 1f to Color(0xFF1C2025))
-private val slabGlints = metal(
-    112f, 0f to Color.Transparent, 0.18f to Color.Transparent, 0.3f to Color(0x14FFFFFF), 0.34f to Color(0x06FFFFFF), 0.35f to Color.Transparent,
+/** Два металла: тёмная сталь — плита под гантелью и «Завершить», чёрная — рекорды. Блики общие. */
+private val darkSteel = metal(165f, 0f to Color(0xFF2B3037), 0.45f to Color(0xFF14171B), 1f to Color(0xFF1C2025))
+private val blackSteel = metal(160f, 0f to Color(0xFF1D2024), 0.55f to Color(0xFF08090A), 1f to Color(0xFF141619))
+private val glints = metal(
+    112f, 0f to Color.Transparent, 0.18f to Color.Transparent, 0.3f to C.Glare, 0.34f to Color(0x06FFFFFF), 0.35f to Color.Transparent,
     0.66f to Color.Transparent, 0.76f to Color(0x0CFFFFFF), 0.77f to Color.Transparent, 1f to Color.Transparent,
 )
 
-/** Плита под гантелью: тёмная сталь с серебряной кромкой. */
-fun Modifier.steelSlab(radius: Dp = 14.dp): Modifier =
-    clip(RoundedCornerShape(radius)).background(slab).background(slabGlints).metalRim(radius)
+/** Плита: тёмная сталь с серебряной кромкой. */
+fun Modifier.steelSlab(radius: Dp = Round.M): Modifier =
+    clip(RoundedCornerShape(radius)).background(darkSteel).background(glints).metalRim(radius)
 
-private val plate = metal(160f, 0f to Color(0xFF2A2E34), 1f to Color(0xFF0B0C0E))
-private val glint = metal(
-    112f, 0f to Color.Transparent, 0.4f to Color.Transparent, 0.5f to Color(0x1CFFFFFF), 0.6f to Color.Transparent, 1f to Color.Transparent,
-)
+/**
+ * Стальная кнопка для поступка, который закрывает дело: «Завершить». Пластина стоит в гнезде на
+ * толстом ребре; под пальцем уходит в него до упора, темнеет и отпружинивает. Касание чуть
+ * отдаётся в палец, срабатывание — тяжёлым ударом ([Haptic.Slam]).
+ */
+@Composable
+fun SteelBtn(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val push = remember { Animatable(0f) }
+    LaunchedEffect(pressed) {
+        if (pressed) haptic(Haptic.Tick)
+        when {
+            reducedMotion() -> push.snapTo(if (pressed) 1f else 0f)
+            pressed -> push.animateTo(1f, tween(60))
+            else -> push.animateTo(0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium))
+        }
+    }
+    Box(
+        modifier.drawBehind { steelKey(push.value) }.clickable(source, indication = null) {
+            haptic(Haptic.Slam)
+            onClick()
+        }.padding(start = 14.dp, end = 14.dp, top = 9.dp, bottom = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) { Txt(label, ts(14.sp, weight = FontWeight.Bold).silver(), Modifier.graphicsLayer { translationY = push.value * STEEL_TRAVEL.toPx() }) }
+}
+
+private val STEEL_TRAVEL = 3.dp
+
+/** Пластина [SteelBtn]: [push] — 0 поднята, 1 до упора. */
+private fun DrawScope.steelKey(push: Float) {
+    val px = 1.dp.toPx()
+    val travel = STEEL_TRAVEL.toPx()
+    val r = Round.S.toPx()
+    // Гнездо
+    drawRoundRect(Color(0xFF07080A), cornerRadius = CornerRadius(r + 2 * px))
+    drawRoundRect(C.Glare, Offset(px / 2, px / 2), Size(size.width - px, size.height - px), CornerRadius(r + 1.5f * px), style = Stroke(px))
+    val plate = Size(size.width - 4 * px, size.height - 4 * px - travel)
+    val at = Offset(2 * px, 2 * px + travel * push)
+    val corner = CornerRadius(r)
+    // Ребро пластины видно, пока она поднята
+    drawRoundRect(Color(0xFF4A5058), Offset(at.x, 2 * px + travel), plate, corner)
+    drawRoundRect(darkSteel, at, plate, corner)
+    drawRoundRect(glints, at, plate, corner)
+    drawRoundRect(Color.Black, at, plate, corner, alpha = 0.35f * push.coerceIn(0f, 1f))
+    drawRoundRect(rim, at + Offset(px / 2, px / 2), Size(plate.width - px, plate.height - px), CornerRadius(r - px / 2), style = Stroke(px))
+}
 
 /** Плашка «рекорд» — на тренировке и в истории. */
 @Composable
 fun RecordPlate(modifier: Modifier = Modifier) {
     Txt(
         "рекорд", ts(13.sp, weight = FontWeight.SemiBold).silver(to = Color(0xFFA5ADB6)),
-        modifier.clip(RoundedCornerShape(6.dp)).background(plate).background(glint).metalRim(6.dp).padding(horizontal = 7.dp, vertical = 1.dp),
+        modifier.clip(RoundedCornerShape(Round.S)).background(blackSteel).background(glints).metalRim(Round.S).padding(horizontal = 7.dp, vertical = 1.dp),
     )
 }
 
-private val recordEdge = metal(
-    125f, 0f to Color(0xFFF4F6F8), 0.22f to Color(0xFF5C636C), 0.45f to Color(0xFF2E3238), 0.7f to Color(0xFFAAB1BA), 1f to Color(0xFF4A5058),
-)
-private val recordBody = metal(160f, 0f to Color(0xFF1D2024), 0.55f to Color(0xFF08090A), 1f to Color(0xFF141619))
-private val recordGlints = metal(
-    112f, 0f to Color.Transparent, 0.14f to Color.Transparent, 0.21f to Color(0x12FFFFFF), 0.25f to Color(0x05FFFFFF), 0.26f to Color.Transparent,
-    0.62f to Color.Transparent, 0.7f to Color(0x0BFFFFFF), 0.71f to Color.Transparent, 1f to Color.Transparent,
-)
 private val sweepBand = metal(112f, 0f to Color.Transparent, 0.42f to Color.Transparent, 0.5f to Color(0x2BFFFFFF), 0.58f to Color.Transparent, 1f to Color.Transparent)
 
 /** Карточка рекордов: чёрный металл, серебряная кромка и один проблеск при открытии. */
@@ -338,13 +385,13 @@ fun RecordSurface(modifier: Modifier = Modifier, content: @Composable () -> Unit
         played = true
         sweep.animateTo(1f, tween(1600, easing = LinearOutSlowInEasing))
     }
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(Round.L)
     Box(
-        modifier.shadow(6.dp, shape).clip(shape).background(recordBody).background(recordGlints).drawWithContent {
+        modifier.shadow(6.dp, shape).clip(shape).background(blackSteel).background(glints).drawWithContent {
             drawContent()
             val x = sweep.value
             if (x > 0f && x < 1f) translate(left = size.width * (2 * x - 1)) { drawRect(sweepBand) }
-        }.metalRim(18.dp, recordEdge),
+        }.metalRim(Round.L),
     ) { content() }
 }
 
@@ -364,105 +411,4 @@ fun Modifier.vignette(): Modifier = drawWithContent {
             Offset(-center.x / rx, -center.y / ry), Size(size.width / rx, size.height / ry),
         )
     }
-}
-
-// Столбики подходов
-
-/** Столбик: доля высоты и цвет. [ring] — текущий подход: контур вместо заливки, [cap] — рекорд. */
-data class SetBar(val share: Float, val color: Color, val ring: Boolean = false, val cap: Boolean = false, val rating: Rating? = null, val flash: (() -> Float)? = null)
-
-fun Rating?.barColor() = this?.color() ?: C.Done
-
-/** Цвет столбиков плана: приглушённый цвет блока. */
-fun BlockRole.barColor() = when (this) {
-    BlockRole.WARMUP -> Color(0xFF4B6852)
-    BlockRole.MAIN -> Color(0xFF465B78)
-    BlockRole.COOLDOWN -> Color(0xFF76593F)
-}
-
-/**
- * Подходы столбиками; между группами [groups] — просвет. Размер задаёт [modifier]; подходов
- * мало — столбики не расползаются в плиты, а прижимаются к началу или, при [end], к концу.
- */
-@Composable
-internal fun SetBars(groups: List<List<SetBar>>, modifier: Modifier = Modifier, gap: Dp = 2.dp, end: Boolean = false, motion: FinishMotion? = null) {
-    Spacer(modifier.drawBehind {
-        val bars = groups.filter { it.isNotEmpty() }
-        val n = bars.sumOf { it.size }
-        if (n == 0) return@drawBehind
-        // Подходов много, а место одно: просветы ужимаются раньше столбиков
-        val split = 4.dp.toPx()
-        val step = minOf(gap.toPx(), size.width / n * 0.3f)
-        val between = minOf(split + step, size.width / n)
-        val gaps = step * (n - bars.size) + between * (bars.size - 1)
-        val w = minOf((size.width - gaps) / n, 28.dp.toPx(), size.height * 0.6f)
-        val r = CornerRadius(minOf(2.dp.toPx(), w / 2))
-        var x = if (end) size.width - gaps - w * n else 0f
-        var index = 0
-        var kick = 0f
-        bars.forEach { g ->
-            g.forEach { b ->
-                val flash = b.flash?.invoke() ?: 0f
-                val h = size.height * b.share.coerceIn(0.08f, 1f) * (1f - flash * 0.75f)
-                val at = Offset(x, size.height - h)
-                if (motion != null) {
-                    val age = motion.age(index++)
-                    val force = when (b.rating) {
-                        Rating.EASY -> 0.25f
-                        Rating.HARD -> 1f
-                        else -> 0.55f
-                    }
-                    if (age in 0f..168f && b.rating == Rating.HARD) {
-                        val t = age / 168f
-                        val offset = kotlin.math.sin(t * 12f) * (1 - t) * 3.5.dp.toPx()
-                        if (kotlin.math.abs(offset) > kotlin.math.abs(kick)) kick = offset
-                    }
-                    strike(b, at, w, h, r, age, force)
-                } else if (b.ring) {
-                    val s = 1.5.dp.toPx()
-                    drawRoundRect(b.color, at + Offset(s / 2, s / 2), Size(w - s, h - s), r, Stroke(s))
-                } else {
-                    val color = if (flash > 0f) lerp(b.color, Color.White, flash * 0.45f) else b.color
-                    drawRoundRect(color, at, Size(w, h), r)
-                    if (b.cap) drawRect(C.Silver, at, Size(w, minOf(5.dp.toPx(), size.height * 0.16f)))
-                }
-                x += w + step
-            }
-            x += between - step
-        }
-        if (motion != null) {
-            val y = size.height + 1.dp.toPx() + kick
-            drawLine(C.Muted, Offset(0f, y), Offset(x - between, y), 1.dp.toPx())
-        }
-    })
-}
-
-/** Доля от максимума → высота: сила неизвестна — средний столбик, а не пустое место. */
-fun Double?.barShare() = this?.toFloat() ?: 0.6f
-
-/** Столбик выезжает из-за основания, задерживается наверху и оседает на металл. */
-private fun DrawScope.strike(b: SetBar, at: Offset, w: Float, h: Float, r: CornerRadius, age: Float, force: Float) {
-    if (age <= -b.wind) return
-    val t = (1f + age / b.wind).coerceIn(0f, 1f)
-    val lift = minOf(force * 16.dp.toPx(), at.y + 8.dp.toPx())
-    val fall = 0.51f + 0.26f * force
-    val offset = when {
-        t < 0.57f -> {
-            val u = 1 - t / 0.57f
-            (h + lift) * u * u * u - lift
-        }
-        t < fall -> -lift
-        age < 0f -> {
-            val u = (t - fall) / (1 - fall)
-            lift * (u * u - 1)
-        }
-        age < 120f -> -force * 2.2.dp.toPx() * kotlin.math.abs(kotlin.math.sin(age / 120f * 6.28f)) * (1 - age / 120f)
-        else -> 0f
-    }
-    val pos = Offset(at.x, at.y + offset)
-    val visible = minOf(h, size.height - pos.y).coerceAtLeast(0f)
-    val glow = if (age < 0f) 0f else force * (1 - age / 210f).coerceAtLeast(0f)
-    drawRoundRect(lerp(b.color, Color.White, glow * 0.65f), pos, Size(w, visible), r)
-    if (b.cap) drawRect(C.Silver, pos, Size(w, minOf(5.dp.toPx(), visible)))
-    if (glow > 0f) drawRect(Color.White.copy(alpha = glow), Offset(at.x, size.height - 2.dp.toPx()), Size(w, 2.dp.toPx()))
 }
