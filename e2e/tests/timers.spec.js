@@ -33,21 +33,24 @@ test('таймер стартует с пресета, секундомер ти
     const readings = [];
     const observer = new MutationObserver(() => readings.push(root.textContent));
     observer.observe(root, { subtree: true, childList: true, characterData: true });
-    window.readTimer = () => { observer.disconnect(); return readings; };
+    window.timerReadings = readings;
   });
   await phone.press('Старт');
-  await phone.see('1:29');
-  const readings = await page.evaluate(() => window.readTimer());
-  expect(readings.some(text => text.includes('1:31'))).toBe(false);
+  // Секундную надпись опрос экрана может проскочить (пауза у него до секунды) — ищем в записанном
+  const readings = () => page.evaluate(() => window.timerReadings);
+  await expect.poll(async () => (await readings()).some(text => /1:2\d/.test(text))).toBe(true);
+  expect((await readings()).some(text => text.includes('1:31'))).toBe(false);
   await phone.press('Пауза');
 
   await phone.press('Секундомер');
   await phone.press('Старт');
-  await phone.see('0:02');
+  // Лист — один узел «0:02ТаймерСекундомер…»; такое же время в шапке — это время тренировки
+  const sheet = page.getByText(/^\d+:\d{2}Таймер/);
+  await expect(sheet).toHaveText(/^0:(0[2-9]|[1-5]\d)/);
   const ticks = () => page.evaluate(() => window.stopwatchTicks);
   await expect.poll(async () => (await ticks()).slice(0, 2)).toEqual([0, 1]);
   await phone.press('Сброс');
-  await phone.see('0:00');
+  await expect(sheet).toHaveText(/^0:00/);
   await expect(phone.button('Старт')).toBeVisible();
   // Сброс мог прийтись уже на третью секунду: важно, что после него щелчков нет
   const before = await ticks();

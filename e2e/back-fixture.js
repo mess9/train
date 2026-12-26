@@ -30,7 +30,7 @@ export async function backFixture(base, adminKey) {
   return { key: apiKey, bench: bench.id, row: row.id, plan: plan.id, photos, png: png.toString('base64') };
 }
 
-function testPng() {
+export function testPng() {
   const width = 160, height = 240;
   const raw = Buffer.alloc((width * 4 + 1) * height);
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {

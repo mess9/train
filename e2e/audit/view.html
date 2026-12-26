@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>train · Проверка интерфейса</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101114;color:#edf0f4;font:15px/1.5 system-ui,sans-serif;--line:#34383f;--lime:#c3e071;--dim:#a8b1bd}main{max-width:1200px;margin:auto;padding:20px clamp(12px,3vw,40px)}header,nav,.toolbar,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:14px}strong{font-size:24px;letter-spacing:-1px}em{color:var(--lime);font-style:normal}button,select,input{font:inherit;color:inherit;background:#22252a;border:1px solid var(--line);padding:9px 14px;border-radius:8px;cursor:pointer}button[aria-pressed=true]{color:var(--lime);border-color:#88a44a}button:hover,select:hover{background:#30353a}h1{font-size:24px;letter-spacing:-.6px;margin:18px 0 2px}small,p,footer{color:var(--dim)}small{font-size:13px}p{margin:6px 0 16px}aside{border-left:3px solid #ffb474;padding:6px 12px;margin:14px 0}#grid{display:flex;gap:18px;justify-content:center;margin:14px auto}figure{margin:0;flex:1;min-width:0}figcaption{display:flex;justify-content:space-between;flex-wrap:wrap;padding-bottom:8px}img{width:100%;display:block;border-radius:10px;box-shadow:0 0 0 1px var(--line)}a{color:var(--lime)}.toolbar{margin-top:16px}select{max-width:100%}footer{border-top:1px solid var(--line);padding:14px 0;font-size:13px}#rail{display:flex;overflow:auto;gap:8px;padding:12px 0}#rail button{padding:7px;min-width:93px;max-width:93px;font-size:12px}#rail img{height:86px;object-fit:cover;object-position:top;margin-bottom:5px;border-radius:4px}#rail span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;white-space:nowrap}td,th{padding:10px;text-align:right;border-bottom:1px solid var(--line)}td:first-child,th:first-child{text-align:left}th{font-size:12px;color:var(--dim)}td small{display:block}tr:hover{background:#191d22}code{color:#c1cad1}details{margin:18px 0}summary{cursor:pointer;color:var(--lime)}.bad{color:#ffb474}.good{color:var(--lime)}[hidden]{display:none!important}@media(max-width:700px){#grid{gap:8px}main{padding-top:10px}button,select{padding:8px}h1{font-size:20px}}
+</style>
+<main>
+<header><strong>train <em>/</em> проверка UI</strong><nav><button id="screens">Экраны</button><button id="speed">Производительность</button></nav></header>
+<div id="alerts"></div>
+<section id="motion" hidden>
+<div class="toolbar"><select id="scene" aria-label="Сценарий"></select><button id="play">Пуск</button><input type="range" id="time" aria-label="Время" min="0" value="0" style="flex:1;padding:0"><output id="ms"></output></div>
+<p>Время от нажатия. Частота захвата переменная, кадры можно листать ползунком.</p>
+<div id="pair" style="display:flex;gap:10px;justify-content:center"></div>
+</section>
+<section id="gallery">
+<div class="toolbar"><button id="prev" aria-label="Назад">←</button><select id="pick" aria-label="Экран"></select><button id="next" aria-label="Дальше">→</button><select id="width" aria-label="Ширина"></select><small id="count"></small></div>
+<h1 id="title"></h1><small>Стрелки ← → меняют экран. Нажми на снимок, чтобы открыть его в полном размере.</small>
+<div id="grid"></div><div id="rail"></div>
+</section>
+<section id="perf" hidden>
+<h1>Производительность PWA</h1>
+<div id="summary"></div>
+<p id="method"></p><div class="scroll"><table><thead><tr><th>Сценарий</th><th>Секунды</th><th>Интервалы</th><th>Медиана, мс</th><th>p95, мс</th><th>Макс., мс</th><th>&gt;33,4 мс</th><th>Поток, %</th><th>Δ JS, МиБ</th></tr></thead><tbody id="rows"></tbody></table></div>
+<details open><summary>Как читать результаты</summary><p>Интервалы между вызовами requestAnimationFrame в Chromium. При частоте 60 Гц один интервал занимает около 16,7 мс. p95 — граница, в которую укладываются 95% интервалов. Это не число отрисованных кадров Compose.</p>
+<p>«Поток» — доля времени в задачах главного потока страницы по CDP TaskDuration. Δ JS — разница занятой памяти JS к концу сценария. Сборка мусора может дать минус. Здесь нет измерений батареи, памяти всего процесса, GPU или Android. Короткий прогон не доказывает отсутствие утечек.</p>
+<p>Снимки снимаются вне замеров. Сравнивай одинаковые сценарии при одинаковой нагрузке на машину. В отдельных прогонах время и даты тестовых данных могут различаться.</p></details>
+</section>
+<footer id="sources"></footer>
+</main>
+<script>
+const runs=/*DATA*/;
+const $=id=>document.getElementById(id), last=runs.at(-1), both=runs.length===2;
+const list=[...new Map(runs.flatMap(r=>r.shots.map(s=>[s.id,s]))).values()];
+const make=(tag,parent,text)=>{const node=document.createElement(tag);parent.append(node);if(text!=null)node.textContent=text;return node};
+const control=both&&runs[0].reducedMotion!==last.reducedMotion;
+const prefix=r=>control?(r.reducedMotion==='reduce'?'Меньше движения':'Обычный режим'):both?(r===last?'После':'До'):r.name;
+const src=(r,s)=>encodeURIComponent(r.name)+'/'+encodeURIComponent(s.file);
+const ids=[...new Set(runs.flatMap(r=>r.widths))];
+ids.forEach(w=>make('option',$('width'),w+' px').value=w);
+list.forEach((s,i)=>make('option',$('pick'),s.title).value=i);
+let index=0;
+function draw(i){
+ if(!list.length)return;
+ index=(i+list.length)%list.length;
+ $('pick').value=index;
+ const width=+$('width').value,s=list[index];
+ $('title').textContent=s.title;$('count').textContent=(index+1)+' / '+list.length;
+ $('grid').replaceChildren();$('rail').replaceChildren();
+ for(const run of runs){
+  const item=run.shots.find(x=>x.width===width&&x.id===s.id);
+  const fig=make('figure',$('grid'));fig.style.maxWidth=width+'px';
+  const cap=make('figcaption',fig);make('em',cap,prefix(run));make('small',cap,run.name+' · '+run.bundle);
+  if(!item){make('aside',fig,'Нет снимка');continue}
+  const a=make('a',fig);a.href=src(run,item);a.target='_blank';const img=make('img',a);img.src=a.href;img.alt=item.title;
+ }
+ list.forEach((s,k)=>{
+  const btn=make('button',$('rail'));btn.onclick=()=>draw(k);btn.title=s.title;btn.setAttribute('aria-pressed',index===k);
+  const item=last.shots.find(x=>x.width===width&&x.id===s.id);
+  if(item){const thumb=make('img',btn);thumb.src=src(last,item);thumb.alt=''}
+  make('span',btn,s.title.split(' · ').at(-1));
+ });
+ const b=$('rail').children[index];$('rail').scrollLeft=b.offsetLeft-$('rail').offsetLeft-$('rail').clientWidth/2;
+}
+let raf;
+const clips=[...new Map(runs.flatMap(r=>(r.clips||[]).map(c=>[c.id,c]))).values()];
+const time=$('time'), play=$('play');
+function pause(){cancelAnimationFrame(raf);raf=null;play.textContent='Пуск'}
+function seek(ms){
+ time.value=ms;
+ $('ms').textContent=time.value+' мс';
+ for(const img of $('pair').querySelectorAll('img')){
+  const frame=img.clip.frames.findLast(f=>f.ms<=+time.value)||img.clip.frames[0];
+  if(img.dataset.frame!==frame.file){img.src=src(img.run,frame);img.dataset.frame=frame.file}
+ }
+}
+function scene(){
+ pause();$('pair').replaceChildren();
+ const id=$('scene').value;
+ time.max=clips.find(c=>c.id===id).duration;
+ for(const run of runs){
+  const c=run.clips?.find(c=>c.id===id);
+  const fig=make('figure',$('pair'));fig.style.maxWidth=run.widths[0]+'px';
+  make('figcaption',fig,prefix(run)+' · '+(c?c.frames.length+' кадров':'нет записи'));
+  if(!c)continue;
+  const img=make('img',fig);img.run=run;img.clip=c;img.alt=c.title;
+  img.cache=c.frames.map(f=>{const i=new Image();i.src=src(run,f);return i});
+ }
+ seek(0);
+}
+time.oninput=()=>{pause();seek(time.value)};
+play.onclick=()=>{
+ if(raf)return pause();
+ const start=performance.now()-(+time.value>=+time.max?0:+time.value);
+ play.textContent='Пауза';
+ function tick(now){seek(now-start);if(+time.value<+time.max)raf=requestAnimationFrame(tick);else pause()}
+ raf=requestAnimationFrame(tick);
+};
+const motionButton=make('button',document.querySelector('nav'),'Анимации');
+motionButton.hidden=!clips.length;
+clips.forEach(c=>make('option',$('scene'),c.title).value=c.id);
+$('scene').onchange=scene;
+motionButton.onclick=()=>{
+ tab(false);$('gallery').hidden=true;$('screens').setAttribute('aria-pressed',false);
+ $('motion').hidden=false;motionButton.setAttribute('aria-pressed',true);scene();
+};
+function tab(perf){
+ pause();$('motion').hidden=true;motionButton.setAttribute('aria-pressed',false);
+ $('gallery').hidden=perf;$('perf').hidden=!perf;$('speed').setAttribute('aria-pressed',perf);$('screens').setAttribute('aria-pressed',!perf);
+}
+$('prev').onclick=()=>draw(index-1);$('next').onclick=()=>draw(index+1);
+$('pick').onchange=e=>draw(+e.target.value);$('width').onchange=()=>draw(index);
+$('screens').onclick=()=>tab(false);$('speed').onclick=()=>tab(true);
+document.onkeydown=e=>{if(e.target.tagName==='SELECT'||$('gallery').hidden)return;if(e.key==='ArrowLeft')draw(index-1);if(e.key==='ArrowRight')draw(index+1)};
+for(const r of runs){
+ for(const err of r.errors)make('aside',$('alerts'),r.name+' · '+err);
+ const a=make('a',$('sources'),prefix(r)+' · '+r.name+' · JSON');a.href=encodeURIComponent(r.name)+'/data.json';
+ make('small',$('sources'),new Date(r.started).toLocaleString('ru')+' · '+r.shots.length+' снимков');
+}
+if(both&&(runs[0].browser!==last.browser||runs[0].widths[0]!==last.widths[0]))make('aside',$('alerts'),'Разные браузеры или размеры экрана — замеры несопоставимы.');
+$('method').textContent='Chromium '+last.browser+' · '+last.widths[0]+' × 844 · DPR 2'+(both?' · сверху «'+prefix(runs[0])+'», снизу «'+prefix(last)+'»':'');
+if(control&&runs[0].bundle===last.bundle){
+ const groups=new Set(last.metrics.filter(m=>/ · [123]$/.test(m.name)).map(m=>m.name.slice(0,-4)));
+ if(groups.size)make('small',$('summary'),'Занятость главного потока, медиана трёх последовательных окон по 5 секунд. Обычный режим → меньше движения.');
+ for(const group of groups){
+  const values=['no-preference','reduce'].map(mode=>{
+   const rows=runs.find(r=>(r.reducedMotion||'no-preference')===mode)?.metrics||[];
+   const sorted=rows.filter(m=>m.name.startsWith(group+' · ')).map(m=>m.busy).sort((a,b)=>a-b);
+   return sorted.length===3?sorted[1].toFixed(1)+'%':'—';
+  });
+  make('div',$('summary'),group+'   '+values.join(' → '));
+ }
+}
+for(const key of new Set(runs.flatMap(r=>r.metrics.map(m=>m.name)))){
+ const tr=make('tr',$('rows'));make('td',tr,key);
+ for(const field of ['seconds','frames','median','p95','max','slow','busy','delta']){
+  const cell=make('td',tr);
+  runs.forEach(r=>{
+   const m=r.metrics.find(m=>m.name===key);
+   const entry=make(r===last?'div':'small',cell,m?m[field].toFixed(['frames','slow'].includes(field)?0:1):'—');
+   if(m&&field==='slow'&&m.slow)entry.className='bad';
+  });
+ }
+}
+draw(0);tab(location.hash==='#perf'||control);
+</script></html>

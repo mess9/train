@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const root = resolve(here, '..');
-const work = join(here, '.stand');
+const work = join(here, process.env.TRAIN_UI_AUDIT === '1' ? `scratch/stand-${process.pid}` : '.stand');
 const state = join(work, 'state.json');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -28,7 +28,7 @@ export default async function setup() {
     process.env.E2E_KEY ??= 'dev-key';
     return;
   }
-  const jar = join(root, 'server/build/quarkus-app/quarkus-run.jar');
+  const jar = join(process.env.TRAIN_UI_AUDIT === '1' ? process.env.TRAIN_AUDIT_ROOT : root, 'server/build/quarkus-app/quarkus-run.jar');
   if (!existsSync(jar)) throw new Error(`нет ${jar}: сначала ./gradlew :server:quarkusBuild :cli:installDist (или ./gradlew e2e)`);
   const port = process.env.E2E_PORT ?? '7413';
   const key = 'e2e-key';

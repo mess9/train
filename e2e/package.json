@@ -3,6 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "audit": "node audit/run.js",
+    "motion": "node audit/run.js --motion",
+    "gallery": "node audit/report.js",
     "test": "playwright test",
     "e2e": "npm ci --no-audit --no-fund && playwright install chromium && playwright test"
   },
