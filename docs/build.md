@@ -31,6 +31,10 @@
   unreachable», IPv6-адрес `auth.docker.io`) — это сеть хоста, а не код. Повторяй через «Build
   with Parameters» с `APK`: `changeset` берёт только коммиты с прошлой сборки, даже упавшей, и
   без галки повтор задеплоит сервер, а APK пропустит.
+- Jenkins упал на `docker push localhost:5000/…` («server gave HTTP response to HTTPS client») —
+  это настройка Docker на хосте, а не код: с 29.10 `localhost:5000` должен быть явно в
+  `insecure-registries` файла `/etc/docker/daemon.json`. После правки — `systemctl reload docker`
+  и повтор сборки с `APK`.
 
 ## Диагностика синхронизации
 
