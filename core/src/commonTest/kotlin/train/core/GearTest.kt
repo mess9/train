@@ -101,6 +101,16 @@ class GearTest {
     }
 
     @Test
+    fun loadsListsExactlyWhatPacks() {
+        val halves = (1..80).map { it * 0.5 }
+        assertEquals(halves.filter { GEAR.pack(it) != null }, GEAR.loads().filter { it <= 40 })
+        // Рядом с парой 16,5 — только из того, что осталось, той же сборкой, что покажет setup
+        val pair = listOf(16.5, 16.5)
+        assertEquals(halves.filter { GEAR.setup(pair, it, listOf(PLASTIC, PLASTIC))?.pack != null }, GEAR.loads(PLASTIC, 16.5, 2))
+        assertEquals(emptyList(), Gear().loads())
+    }
+
+    @Test
     fun scheduleLoadsBackpackFromWhatIsFree() {
         val pass = listOf(
             DumbbellNeed(null, "румынская", listOf(16.5, 16.5)),

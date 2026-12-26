@@ -50,6 +50,7 @@ import train.core.Dumbbell
 import train.core.Gear
 import train.core.GearMoment
 import train.core.GearPlan
+import train.core.Pack
 import train.core.Rebuild
 import train.core.Refitting
 import train.core.Session
@@ -58,7 +59,6 @@ import train.core.dumbbellNeeds
 import train.core.kg
 import train.core.moments
 import train.core.nextUnfinished
-import train.core.packText
 import train.core.plateName
 import train.core.roundWeight
 import train.core.schedule
@@ -178,7 +178,7 @@ fun AssemblyCard(app: AppState, run: GearRun, titles: List<String>, tints: List<
                     Arrows(blocks, titles, tints)
                 }
             }
-            run.start?.pack?.let { Txt("Груз: " + g.packText(it), ts(13.sp, C.Soft)) }
+            run.start?.pack?.let { PackRow(g, it) }
             run.moments.forEachIndexed { i, m ->
                 val step = m.step ?: return@forEachIndexed
                 val tint = tints[m.need.block]
@@ -190,12 +190,15 @@ fun AssemblyCard(app: AppState, run: GearRun, titles: List<String>, tints: List<
                     built.groupBy { it.from to it.to }.forEach { (ft, cs) ->
                         Column(Modifier.fillMaxWidth().tap { app.openBuilder(run.preset(m)) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Swap(g, cs.first(), 48.dp)
-                            Txt(
-                                (if (cs.size > 1) "${cs.size}× " else "") + g.handles[(ft.second ?: ft.first)!!.handle].name + ": " +
-                                    (ft.first?.let { kg(roundWeight(g.weight(it))) } ?: "пустой") + " → " +
-                                    (ft.second?.let { kg(roundWeight(g.weight(it))) } ?: "пустой"),
-                                ts(13.sp, C.Soft),
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Txt(
+                                    (if (cs.size > 1) "${cs.size}× " else "") + g.handles[(ft.second ?: ft.first)!!.handle].name + ": " +
+                                        (ft.first?.let { kg(roundWeight(g.weight(it))) } ?: "пустой"),
+                                    ts(13.sp, C.Soft),
+                                )
+                                Arrow(C.Soft, 14.dp)
+                                Txt(ft.second?.let { kg(roundWeight(g.weight(it))) } ?: "пустой", ts(13.sp, C.Soft))
+                            }
                             DiffLines(g, ft.first, ft.second, 13.sp)
                             Arrows(cs.flatMap { run.blocksOf(it.slot, i) }.distinct(), titles, tints)
                         }
@@ -203,7 +206,7 @@ fun AssemblyCard(app: AppState, run: GearRun, titles: List<String>, tints: List<
                     donors.mapNotNull { it.from }.groupingBy { it }.eachCount().forEach { (d, n) ->
                         Txt("Разобрать на блины: " + (if (n > 1) "$n× " else "") + "${g.handles[d.handle].name} ${kg(roundWeight(g.weight(d)))} кг", ts(13.sp, C.Soft))
                     }
-                    if (step.repack) Txt("Груз: " + (step.pack?.let { g.packText(it) } ?: "разобрать"), ts(13.sp, C.Soft))
+                    if (step.repack) step.pack.let { if (it == null) Txt("Груз разобрать", ts(13.sp, C.Soft)) else PackRow(g, it) }
                 }
             }
             run.plan.missing.forEach { n ->
@@ -211,6 +214,13 @@ fun AssemblyCard(app: AppState, run: GearRun, titles: List<String>, tints: List<
             }
         }
     }
+}
+
+/** Груз в плане: вес и чем его набрать. */
+@Composable
+private fun PackRow(g: Gear, p: Pack) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Txt("Груз ${kg(roundWeight(g.weight(p)))} кг", T.ask)
+    PackArt(g, p, small = true)
 }
 
 private fun changesText(plan: GearPlan, steps: Int): String {
@@ -245,7 +255,7 @@ private fun Arrows(blocks: List<Int>, titles: List<String>, tints: List<Tint>) {
     }
 }
 
-/** Стрелка вправо. */
+/** Стрелка вправо. Рисунком: знака «→» нет в шрифте веб-версии, вместо него — квадратик. */
 @Composable
 private fun Arrow(color: Color, width: Dp) {
     Canvas(Modifier.size(width, width * 0.6f)) {
@@ -295,7 +305,6 @@ private fun ChangeLines(run: GearRun, m: GearMoment, modifier: Modifier) {
         built.forEach { (ft, cs) ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Txt((if (cs.size > 1) "${cs.size}× " else "") + ft.first, style)
-                // Рисунком: символ «→» в вебе — квадратик, пока не догрузится запасной шрифт
                 Arrow(C.Muted, 18.dp)
                 Txt("${ft.second} кг", style)
             }
@@ -353,10 +362,14 @@ internal fun RefitCard(g: Gear, r: Refitting) {
     val changed = r.refits.filter { it.from != it.to }
     if (changed.isEmpty()) return
     Surface(Modifier.fillMaxWidth().padding(top = 14.dp), C.Panel, radius = Round.M) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             changed.groupingBy { it }.eachCount().forEach { (f, n) ->
                 Txt("Сейчас на грифе: " + (f.from?.let { "${kg(roundWeight(g.weight(it)))} кг" } ?: "пусто") + if (n > 1) " · на обоих" else "", T.meta)
-                DiffLines(g, f.from, f.to, 16.sp)
+                Txt("С каждой стороны:", T.meta)
+                val off = minusSide(f.from, f.to, g.plates.size)
+                val on = minusSide(f.to, f.from, g.plates.size)
+                if (off.any { it > 0 }) SidePlates(g, off, "Снять", "Снять с каждой стороны", C.Danger)
+                if (on.any { it > 0 }) SidePlates(g, on, "Надеть", "Надеть на каждую сторону", C.Lime)
             }
             r.sources.forEach { s ->
                 val what = s.plates.withIndex().filter { it.value > 0 }.joinToString(", ") { (i, k) -> "${g.plateName(i)} ×$k" }
@@ -366,15 +379,19 @@ internal fun RefitCard(g: Gear, r: Refitting) {
     }
 }
 
-/** П2: метка сборки на карточке упражнения в плане; «⇔» — перед ним перестановка. */
+/** П2: метка сборки на карточке упражнения в плане; две стрелки — перед ним перестановка. */
 @Composable
 fun AssemblyTag(app: AppState, run: GearRun, itemId: Uuid, tint: Tint) {
     val mine = run.moments.filter { it.need.itemId == itemId }
     val m = mine.firstOrNull() ?: return
     val change = mine.any { it.step != null }
-    Txt(
-        (if (change) "⇔ " else "") + run.usesText(m),
-        ts(13.sp, if (change) C.Lime else tint.tint, FontWeight.SemiBold),
+    val color = if (change) C.Lime else tint.tint
+    Row(
         Modifier.tap { app.openBuilder(run.preset(m)) },
-    )
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (change) Ico(Icon.Swap, 16.dp, color)
+        Txt(run.usesText(m), ts(13.sp, color, FontWeight.SemiBold))
+    }
 }

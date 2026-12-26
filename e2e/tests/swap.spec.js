@@ -59,7 +59,7 @@ test('плашка перестановки: собрать, прокрутит�
   // «Собрать» — полный гантельбилдер на этом весе: надеть на то, что на грифе, а не разобрать всё
   await phone.press('Собрать');
   await phone.see('Сейчас на грифе: 18 кг');
-  await phone.see('Надеть на каждую сторону: 5 + 2,5');
+  await expect(page.getByLabel('Надеть на каждую сторону: 5+2,5', { exact: true })).toBeAttached();
   await phone.see('Взять 5 ×2 — с другой гантели, 18 кг');
   await shot('builder');
   await phone.press('Назад');

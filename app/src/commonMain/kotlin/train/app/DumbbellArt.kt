@@ -47,7 +47,7 @@ import train.core.weight
 // Рисунок гантели: гриф, блины и замки по размерам эквипа
 
 /** Материал из снаряжения: «металл», «металлический». */
-private fun String?.metal() = this?.startsWith("метал") == true
+internal fun String?.metal() = this?.startsWith("метал") == true
 
 /** Блин стороны: вид в [Gear.plates] и какой он по счёту среди одинаковых — так он узнаётся между сборками. */
 private data class PlateKey(val type: Int, val nth: Int)
@@ -210,9 +210,9 @@ internal fun DumbbellArt(gear: Gear, d: Dumbbell, modifier: Modifier, against: D
         scale(-1f, 1f, pivot = center) { half() }
         // Вес на ободе блина; на мелких схемах подсказок не помещается
         if (t >= 11.dp.toPx()) visible.forEach { p ->
-            if (p.shown <= 0.5f || p.hot) return@forEach
+            if (p.shown <= 0.5f) return@forEach
             val text = labels[p.type]
-            val ink = if (gear.plates[p.type].material.metal()) Color(0xE6101214) else Color(0xE6DDE2E7)
+            val ink = if (p.hot || gear.plates[p.type].material.metal()) Color(0xE6101214) else Color(0xE6DDE2E7)
             for (dir in listOf(-1f, 1f)) {
                 val c = Offset(center.x + dir * (plateX(p) + 0.5f * t), cy)
                 rotate(-90f, c) { drawText(text, ink, Offset(c.x - text.size.width / 2f, c.y - text.size.height / 2f), alpha = p.shown) }
@@ -221,8 +221,8 @@ internal fun DumbbellArt(gear: Gear, d: Dumbbell, modifier: Modifier, against: D
     }
 }
 
-private val ironStops = listOf(0f to 0xFF2A2E33, 0.07f to 0xFF59616A, 0.24f to 0xFF7B848E, 0.36f to 0xFF454B53, 0.7f to 0xFF202429, 1f to 0xFF0D0F11).map { it.first to Color(it.second) }
-private val chromeStops = listOf(0f to 0xFF5A6169, 0.07f to 0xFFB9C0C7, 0.24f to 0xFFF4F6F8, 0.36f to 0xFFA3ABB3, 0.7f to 0xFF666D76, 1f to 0xFF2C3036).map { it.first to Color(it.second) }
+internal val ironStops = listOf(0f to 0xFF2A2E33, 0.07f to 0xFF59616A, 0.24f to 0xFF7B848E, 0.36f to 0xFF454B53, 0.7f to 0xFF202429, 1f to 0xFF0D0F11).map { it.first to Color(it.second) }
+internal val chromeStops = listOf(0f to 0xFF5A6169, 0.07f to 0xFFB9C0C7, 0.24f to 0xFFF4F6F8, 0.36f to 0xFFA3ABB3, 0.7f to 0xFF666D76, 1f to 0xFF2C3036).map { it.first to Color(it.second) }
 
 /**
  * Блин с ребра: цилиндр со снятыми фасками и двумя проточками. Металлический — светлая сталь,

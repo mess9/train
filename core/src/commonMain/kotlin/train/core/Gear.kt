@@ -439,6 +439,32 @@ fun Gear.pack(
     return Pack(best.value.p.toList(), best.value.h.toList(), best.value.l.toList())
 }
 
+/**
+ * Веса груза (до 0,5), что собираются рядом с [count] гантелями веса [weight] на грифе [handle];
+ * [count] 0 — весь набор свободен. Для [setup] с теми же гантелями каждый из них собирается.
+ */
+fun Gear.loads(handle: Int = 0, weight: Double = 0.0, count: Int = 0): List<Double> {
+    val all = plates.map { grams(it.weight) } + handles.map { grams(it.weight) } + loose.map { grams(it.weight) }
+    // Веса кратны общему делителю (обычно 50 г) — суммы помещаются в короткий массив
+    val unit = all.fold(0) { a, b -> gcd(a, b) }
+    if (unit == 0) return emptyList()
+    val rests = if (count == 0) listOf(stock) else builds(handle)
+        .filter { d -> roundWeight(weight(d)) == roundWeight(weight) && d.side.withIndex().all { (i, k) -> 2 * k * count <= stock[i] } }
+        .map { d -> (1..count).fold(stock) { f, _ -> minus(f, d) } }
+    return rests.flatMap { free ->
+        val counts = free + handles.mapIndexed { h, x -> if (h == handle) x.count - count else x.count } + loose.map { it.count }
+        val sums = BooleanArray(all.indices.sumOf { all[it] * counts[it] } / unit + 1)
+        sums[0] = true
+        for (i in all.indices) repeat(counts[i]) {
+            val step = all[i] / unit
+            for (s in sums.lastIndex downTo step) if (sums[s - step]) sums[s] = true
+        }
+        sums.indices.filter { sums[it] }.map { roundWeight(it * unit / 1000.0) }.distinct()
+    }.distinct().filter { it > 0 }.sorted()
+}
+
+private fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
+
 /** Перестановка: гриф [slot] был [from], стал [to] (`null` — пустой). */
 data class Rebuild(val slot: Int, val from: Dumbbell?, val to: Dumbbell?)
 
