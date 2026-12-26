@@ -1,7 +1,11 @@
 package train.app
 
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,29 +14,44 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import kotlin.uuid.Uuid
+import kotlinx.coroutines.launch
 import train.core.BlockPasses
 import train.core.Dumbbell
 import train.core.Gear
 import train.core.GearMoment
 import train.core.GearPlan
 import train.core.Rebuild
+import train.core.Refitting
 import train.core.Session
 import train.core.WorkoutLayout
 import train.core.dumbbellNeeds
@@ -61,7 +80,7 @@ class GearRun(val gear: Gear, val plan: GearPlan, val moments: List<GearMoment>)
         for (i in maxOf(from, 0) until moments.size) {
             val m = moments[i]
             if (i != from && m.step?.changes?.any { it.slot == slot } == true) break
-            if (slot in m.uses) out += m.need.block
+            if (slot in m.uses || slot == m.loadSlot) out += m.need.block
         }
         return out.distinct()
     }
@@ -82,12 +101,24 @@ class GearRun(val gear: Gear, val plan: GearPlan, val moments: List<GearMoment>)
         return listOfNotNull(dumbbells, m.need.load?.let { "груз ${kg(it)} кг" }).joinToString(" · ")
     }
 
-    /** Гантельбилдер на сборку подхода: тяжёлая гантель, пара — если вторая такая же. */
-    fun preset(m: GearMoment): BuilderPreset {
-        val ds = m.uses.mapNotNull { m.rig[it] }.sortedByDescending { gear.weight(it) }
+    /**
+     * Гантельбилдер на сборку подхода: тяжёлая гантель, пара — если вторая такая же. [now] — идёт
+     * тренировка: показать, что переставить на том, что на грифах перед подходом.
+     */
+    fun preset(m: GearMoment, now: Boolean = false): BuilderPreset {
+        // Груз — сама гантель (поперёк бёдер): её и собирать
+        val byLoad = m.uses.isEmpty() && m.loadSlot != null
+        val ds = (if (byLoad) listOf(m.loadSlot!!) else m.uses).mapNotNull { m.rig[it] }.sortedByDescending { gear.weight(it) }
         val d = ds.firstOrNull()
         val same = ds.filter { d != null && it.handle == d.handle && w(it) == w(d) }.take(2)
-        return BuilderPreset(d?.handle, d?.let(::w), same.size > 1, m.need.load, same)
+        return BuilderPreset(d?.handle, d?.let(::w), same.size > 1, m.need.load.takeIf { !byLoad }, same, if (now) before(m) else null)
+    }
+
+    /** Что на грифах и в рюкзаке до перестановки перед [m]. */
+    private fun before(m: GearMoment): RigNow {
+        val was = m.step?.changes.orEmpty().associate { it.slot to it.from }
+        val pack = moments.getOrNull(moments.indexOf(m) - 1).let { if (it == null) start?.pack else it.pack }
+        return RigNow(m.rig.mapIndexed { s, d -> if (s in was) was[s] else d }, pack)
     }
 
     fun preset(d: Dumbbell, n: Int) = BuilderPreset(d.handle, w(d), n > 1, null, List(minOf(n, 2)) { d })
@@ -154,7 +185,9 @@ fun AssemblyCard(app: AppState, run: GearRun, titles: List<String>, tints: List<
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box1px(tint.line)
                     Txt("Перед «${m.need.at}»", ts(14.sp, tint.tint, FontWeight.SemiBold))
-                    step.changes.groupBy { it.from to it.to }.forEach { (ft, cs) ->
+                    // Гантель, с которой только берут блины, — строкой: рисунок «всё снять» сбивает с того, что собрать
+                    val (built, donors) = step.changes.partition { it.to != null || step.changes.all { c -> c.to == null } }
+                    built.groupBy { it.from to it.to }.forEach { (ft, cs) ->
                         Column(Modifier.fillMaxWidth().tap { app.openBuilder(run.preset(m)) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Swap(g, cs.first(), 48.dp)
                             Txt(
@@ -166,6 +199,9 @@ fun AssemblyCard(app: AppState, run: GearRun, titles: List<String>, tints: List<
                             DiffLines(g, ft.first, ft.second, 13.sp)
                             Arrows(cs.flatMap { run.blocksOf(it.slot, i) }.distinct(), titles, tints)
                         }
+                    }
+                    donors.mapNotNull { it.from }.groupingBy { it }.eachCount().forEach { (d, n) ->
+                        Txt("Разобрать на блины: " + (if (n > 1) "$n× " else "") + "${g.handles[d.handle].name} ${kg(roundWeight(g.weight(d)))} кг", ts(13.sp, C.Soft))
                     }
                     if (step.repack) Txt("Груз: " + (step.pack?.let { g.packText(it) } ?: "разобрать"), ts(13.sp, C.Soft))
                 }
@@ -247,32 +283,85 @@ private fun DiffLines(g: Gear, from: Dumbbell?, to: Dumbbell?, size: TextUnit) {
     if (on.any { it > 0 }) Txt("Надеть на каждую сторону: " + g.sidePlus(on), ts(size, C.Lime, FontWeight.Medium))
 }
 
-/** Т1: большая плашка в отдыхе перед подходом, где надо переставить; [onHide] — ✕ в углу. */
+/** Что собрать перед подходом, коротко: «18 → 29 кг», «2× 18 → 9 кг», «груз 6 кг». */
 @Composable
-fun ChangePlate(app: AppState, run: GearRun, m: GearMoment, title: String, tint: Tint, onHide: () -> Unit) {
+private fun ChangeLines(run: GearRun, m: GearMoment, modifier: Modifier) {
     val step = m.step ?: return
-    val g = run.gear
-    Surface(Modifier.fillMaxWidth().tap { app.openBuilder(run.preset(m)) }, tint.card, tint.tint, Round.M) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val style = ts(20.sp, weight = FontWeight.Bold)
+    fun w(d: Dumbbell?) = d?.let { kg(roundWeight(run.gear.weight(it))) } ?: "пустой"
+    val built = step.changes.filter { it.to != null }.groupBy { w(it.from) to w(it.to) }
+    val load = step.pack?.takeIf { step.repack }
+    Column(modifier) {
+        built.forEach { (ft, cs) ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Txt("Переставь перед «${m.need.at}»", ts(15.sp, tint.tint, FontWeight.Bold), Modifier.weight(1f))
-                Txt(title, T.small)
-                IconBtn(Icon.Close, onHide, size = 32.dp, iconSize = 18.dp, label = "Скрыть перестановку")
+                Txt((if (cs.size > 1) "${cs.size}× " else "") + ft.first, style)
+                // Рисунком: символ «→» в вебе — квадратик, пока не догрузится запасной шрифт
+                Arrow(C.Muted, 18.dp)
+                Txt("${ft.second} кг", style)
             }
-            step.changes.groupBy { it.from to it.to }.forEach { (ft, cs) ->
-                Swap(g, cs.first(), 76.dp)
-                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Txt(ft.first?.let { kg(roundWeight(g.weight(it))) } ?: "пустой", ts(22.sp, C.Soft, FontWeight.Bold))
-                    Txt("→", ts(22.sp, C.Muted, FontWeight.Bold))
-                    Txt(ft.second?.let { kg(roundWeight(g.weight(it))) + " кг" } ?: "пустой", ts(22.sp, C.Lime, FontWeight.Bold))
-                    Txt(
-                        (if (cs.size > 1) "×${cs.size} · " else "") + g.handles[(ft.second ?: ft.first)!!.handle].name,
-                        T.meta, Modifier.weight(1f).padding(bottom = 4.dp), maxLines = 2,
-                    )
+        }
+        if (load != null) Txt("груз ${kg(roundWeight(run.gear.weight(load)))} кг", style)
+        if (built.isEmpty() && load == null) Txt("Разобрать груз", style)
+    }
+}
+
+/**
+ * Т1: плашка в отдыхе перед подходом, где надо переставить, — только какой вес собрать. Что снять и
+ * надеть, показывает гантельбилдер по «Собрать». Убрать — «Скрыть» или смахнуть вниз.
+ */
+@Composable
+fun ChangePlate(app: AppState, run: GearRun, m: GearMoment, tint: Tint, onHide: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var drag by remember { mutableFloatStateOf(0f) }
+    var height by remember { mutableIntStateOf(0) }
+    Box(
+        Modifier.fillMaxWidth().background(C.Bar).clipToBounds()
+            .onSizeChanged { height = it.height }
+            .draggable(
+                rememberDraggableState { d -> drag = (drag + d).coerceAtLeast(0f) },
+                Orientation.Vertical,
+                onDragStopped = { v ->
+                    val hide = drag > height / 3f || (v > 1200f && drag > 0f)
+                    scope.launch {
+                        animate(drag, if (hide) height.toFloat() else 0f, initialVelocity = v) { x, _ -> drag = x }
+                        if (hide) onHide()
+                    }
+                },
+            )
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Surface(Modifier.fillMaxWidth().offset { IntOffset(0, drag.roundToInt()) }, tint.card, tint.line, Round.M) {
+            Column(Modifier.padding(start = 14.dp, end = 10.dp, top = 6.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.align(Alignment.CenterHorizontally).width(40.dp).height(4.dp).clip(CircleShape).background(C.Dash))
+                Txt("Собери для «${m.need.at}»", ts(13.sp, tint.tint, FontWeight.SemiBold), maxLines = 1)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ChangeLines(run, m, Modifier.weight(1f))
+                    Btn("Собрать", { app.openBuilder(run.preset(m, now = true)) }, kind = Kind.ChipOn)
+                    Btn("Скрыть", onHide, kind = Kind.Chip)
                 }
-                DiffLines(g, ft.first, ft.second, 15.sp)
             }
-            if (step.repack) Txt("Груз: " + (step.pack?.let { g.packText(it) } ?: "разобрать"), ts(15.sp, C.Soft, FontWeight.Medium))
+        }
+    }
+}
+
+/**
+ * В гантельбилдере на тренировке: как из того, что сейчас на грифах, получить выбранное — что снять,
+ * что надеть и откуда взять блины, если свободных не хватает.
+ */
+@Composable
+internal fun RefitCard(g: Gear, r: Refitting) {
+    val changed = r.refits.filter { it.from != it.to }
+    if (changed.isEmpty()) return
+    Surface(Modifier.fillMaxWidth().padding(top = 14.dp), C.Panel, radius = Round.M) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            changed.groupingBy { it }.eachCount().forEach { (f, n) ->
+                Txt("Сейчас на грифе: " + (f.from?.let { "${kg(roundWeight(g.weight(it)))} кг" } ?: "пусто") + if (n > 1) " · на обоих" else "", T.meta)
+                DiffLines(g, f.from, f.to, 16.sp)
+            }
+            r.sources.forEach { s ->
+                val what = s.plates.withIndex().filter { it.value > 0 }.joinToString(", ") { (i, k) -> "${g.plateName(i)} ×$k" }
+                Txt("Взять $what — " + (s.donor?.let { "с другой гантели, ${kg(roundWeight(g.weight(it)))} кг" } ?: "из груза"), ts(14.sp, C.Soft))
+            }
         }
     }
 }

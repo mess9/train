@@ -141,14 +141,14 @@ object Round {
 data class Tint(val tint: Color, val card: Color, val line: Color)
 
 private val Warm = Tint(Color(0xFF9CC7A6), Color(0xFF172019), Color(0xFF28392B))
-private val Cool = Tint(Color(0xFFD6AD88), Color(0xFF211A15), Color(0xFF3A2C20))
+private val Cool = Tint(Color(0xFFD9A2CD), Color(0xFF1F1720), Color(0xFF3A2939))
 private val Circuits = listOf(
     Tint(Color(0xFF9AB5DA), Color(0xFF161B23), Color(0xFF253347)),
     Tint(Color(0xFFB8A6E0), Color(0xFF1C1825), Color(0xFF332A44)),
     Tint(Color(0xFF86C9C3), Color(0xFF152022), Color(0xFF22393B)),
 )
 
-/** Разминка — зелёная, заминка — оранжевая, основные блоки по кругу. */
+/** Разминка — зелёная, заминка — сиреневая, основные блоки по кругу. */
 fun tints(roles: List<BlockRole>): List<Tint> {
     var main = 0
     return roles.map {

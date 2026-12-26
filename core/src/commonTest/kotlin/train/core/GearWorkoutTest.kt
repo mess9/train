@@ -87,4 +87,72 @@ class GearWorkoutTest {
             GEAR.packText(pack),
         )
     }
+
+    // Набор с блинами по 5: 29 кг собирается только на металлическом грифе
+    private val heavy = GEAR.copy(
+        plates = listOf(
+            Plate("5", 5.0, 32.0, 4, "металл"),
+            Plate("2,5", 2.5, 25.0, 4, "металл"),
+            Plate("2", 1.95, 36.0, 4, "пластик"),
+            Plate("1,25", 1.25, 20.0, 4, "металл"),
+        ),
+    )
+    private val bridgeNeeds = listOf(
+        DumbbellNeed(null, "присед", listOf(18.0, 18.0)),
+        DumbbellNeed(null, "мост", load = 29.0),
+    )
+
+    @Test
+    fun heavyLoadIsBuiltAsDumbbellNotLoosePlates() {
+        val plan = heavy.schedule(bridgeNeeds)
+        assertTrue(plan.missing.isEmpty())
+        val moment = heavy.moments(bridgeNeeds, plan).last()
+        assertNull(moment.pack)
+        assertEquals(29.0, roundWeight(heavy.weight(moment.rig[assertNotNull(moment.loadSlot)]!!)))
+        val changes = assertNotNull(moment.step).changes
+        assertEquals(18.0, roundWeight(heavy.weight(changes.first().from!!)), "надеваем на то, что уже на грифе")
+        assertEquals(29.0, roundWeight(heavy.weight(assertNotNull(changes.first().to))))
+        assertEquals(changes.size, changes.map { it.slot }.distinct().size)
+    }
+
+    @Test
+    fun heavyLoadAloneIsBuiltInStart() {
+        val needs = listOf(DumbbellNeed(null, "мост", load = 29.0))
+        val plan = heavy.schedule(needs)
+        assertEquals(1, plan.steps.size)
+        assertNotNull(heavy.moments(needs, plan).single().loadSlot)
+    }
+
+    @Test
+    fun heavyLoadFallsBackToLooseWhenNoDumbbellFits() {
+        val gear = Gear(listOf(Handle("гриф", 1.0, 20.0, 1)), listOf(Plate("1", 1.0, 10.0, 2)), listOf(Loose("груз", 6.0, 2)))
+        val needs = listOf(DumbbellNeed(null, "мост", load = 12.0))
+        val moment = gear.moments(needs, gear.schedule(needs)).single()
+        assertNull(moment.loadSlot)
+        assertEquals(12.0, gear.weight(assertNotNull(moment.pack)))
+    }
+
+    @Test
+    fun refitSaysWhatToAddAndWhereToTakePlates() {
+        val moments = heavy.moments(bridgeNeeds, heavy.schedule(bridgeNeeds))
+        val to = moments.last().rig[moments.last().loadSlot!!]!!
+        val r = heavy.refit(moments.first().rig, null, listOf(to))
+        val from = assertNotNull(r.refits.single().from)
+        assertEquals(18.0, roundWeight(heavy.weight(from)))
+        assertEquals(to.handle, from.handle)
+        // Блинов по 5 всего четыре: два уже на грифе, два — с другой гантели
+        val five = r.sources.single()
+        assertEquals(18.0, roundWeight(heavy.weight(assertNotNull(five.donor))))
+        assertEquals(listOf(2, 0, 0, 0), five.plates)
+    }
+
+    @Test
+    fun refitTakesPlatesFromPackFirst() {
+        val pack = Pack(listOf(0, 4, 0, 0), listOf(0, 0), listOf(0, 0))
+        val to = Dumbbell(1, listOf(0, 1, 0, 0))
+        val r = heavy.refit(List(4) { null }, pack, listOf(to))
+        assertNull(r.refits.single().from)
+        assertEquals(listOf(PlateSource(null, listOf(0, 2, 0, 0))), r.sources)
+        assertTrue(heavy.refit(List(4) { null }, null, listOf(to)).sources.isEmpty())
+    }
 }

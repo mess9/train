@@ -86,6 +86,7 @@ fun Home(app: AppState) {
     Page {
         Header(today.long(), "Тренировки") {
             if (app.gear != null) IconBtn(Icon.Dumbbell, { app.go(Screen.Dumbbells) }, color = C.Muted, label = "Гантельбилдер")
+            IconBtn(Icon.Timer, { app.homeTools = true }, color = C.Muted, label = "Таймер и секундомер")
             IconBtn(Icon.Gear, { app.go(Screen.Settings) }, color = C.Muted, label = "Настройки")
         }
         StatusTags(app)

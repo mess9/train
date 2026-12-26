@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
@@ -159,7 +160,7 @@ fun WorkoutScreen(app: AppState) {
                 // Гантельбилдер — рядом с таймером: какие блины навесить на вес подхода
                 // Точка — перед следующим подходом надо переставить; гантельбилдер откроется на его сборке
                 if (gear != null) Box {
-                    IconBtn(Icon.Dumbbell, { app.openBuilder(nextGear?.let { gearRun.preset(it) }) }, label = "Гантельбилдер")
+                    IconBtn(Icon.Dumbbell, { app.openBuilder(nextGear?.let { gearRun.preset(it, now = true) }) }, label = "Гантельбилдер")
                     if (nextGear?.step != null) Box(Modifier.align(Alignment.TopEnd).padding(top = 7.dp, end = 7.dp)) { Dot(C.Lime, size = 9.dp) }
                 }
                 IconBtn(Icon.Timer, { sheet = WSheet.Tools }, label = "Таймер и секундомер")
@@ -179,10 +180,6 @@ fun WorkoutScreen(app: AppState) {
                         }
                     }
                     if (!mediaKeys) timer()
-                    SteelBtn("Завершить", {
-                        val undone = undoneCount(passes)
-                        if (undone > 0) sheet = WSheet.ConfirmFinish(undone) else finishNow()
-                    })
                 }
                 if (mediaKeys) {
                     Row(
@@ -250,21 +247,23 @@ fun WorkoutScreen(app: AppState) {
                             Box(Modifier.weight(1f)) { AddButton("+ круг") { sheet = WSheet.NewBlock(BlockRole.MAIN) } }
                             if (!s.hasCooldown) Box(Modifier.weight(1f)) { AddButton("+ заминка") { sheet = WSheet.NewBlock(BlockRole.COOLDOWN) } }
                         }
+                        // Дошёл до конца списка — тут же и закрыть тренировку
+                        SteelBtn("Завершить", {
+                            val undone = undoneCount(passes)
+                            if (undone > 0) sheet = WSheet.ConfirmFinish(undone) else finishNow()
+                        }, Modifier.padding(top = 20.dp).fillMaxWidth().height(52.dp))
                     }
                 }
                 if (reorder) ReorderBar(Modifier.align(Alignment.BottomEnd), onCancel = { endReorder(keep = false) }, onKeep = { endReorder(keep = true) })
             }
 
             if (rest != null) {
-                // Отдых перед подходом, где надо переставить, — на это время и плашка: что снять, что надеть.
-                // Скрытая ✕ не возвращается до следующей перестановки, таймер остаётся
+                // Отдых перед подходом, где надо переставить, — на это время и плашка: какой вес собрать.
+                // Скрытая не возвращается до следующей перестановки, таймер остаётся
                 val change = nextGear?.takeIf { it.step != null && it.need.itemId to it.need.pass != app.gearHidden }
-                if (change != null) Column(Modifier.fillMaxWidth().background(C.Bar)) {
-                    val b = change.need.block
-                    Box(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)) {
-                        ChangePlate(app, gearRun, change, blockTitle(w.layout.blocks[b].role, w.layout.blocks[b].title, b), tints[b]) {
-                            app.gearHidden = change.need.itemId to change.need.pass
-                        }
+                if (change != null) key(change.need.itemId, change.need.pass) {
+                    ChangePlate(app, gearRun, change, tints[change.need.block]) {
+                        app.gearHidden = change.need.itemId to change.need.pass
                     }
                 }
                 RestBar(app, rest, now)

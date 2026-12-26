@@ -106,6 +106,7 @@ fun Root() {
             }
             // Поверх всего, вместе с нижним меню: иначе тап мимо «В корзину» уводит на другой экран
             PhotoOverlays(app)
+            if (app.homeTools) Sheet({ app.homeTools = false }) { ToolsSheet(app) }
             BackPriority(3000) { AskSheet(app) }
         }
     }
@@ -121,6 +122,17 @@ private fun TimerSignals(app: AppState) {
     LaunchedEffect(restUntil) { signalAt(app, restUntil) }
     val timerUntil = app.tools.timerUntil
     LaunchedEffect(timerUntil) { signalAt(app, timerUntil) }
+    // Вне тренировки экран не держит никто: погас — телефон усыпит приложение вместе с сигналом
+    val training = app.session?.active != null
+    LaunchedEffect(timerUntil, training) {
+        if (training) return@LaunchedEffect
+        val left = timerUntil?.let { it - Clock.System.now() }
+        if (left != null && left.isPositive()) {
+            wake(true)
+            delay(left)
+        }
+        wake(false)
+    }
 }
 
 private suspend fun signalAt(app: AppState, at: Instant?) {
@@ -379,7 +391,7 @@ private fun HealthSection() {
 }
 
 /**
- * Времена на кнопках таймера в шапке тренировки. Правка — текстом, по одному на строку: так
+ * Времена на кнопках таймера. Правка — текстом, по одному на строку: так
  * быстрее, чем кнопками добавлять и убирать. Сохраняются по возрастанию в профиле на сервере.
  */
 @Composable
@@ -388,7 +400,7 @@ private fun TimerPresets(app: AppState) {
     var error by remember { mutableStateOf<String?>(null) }
     val own = app.cache.profile?.timerPresets.orEmpty().isNotEmpty()
     Section("Таймер")
-    Txt("Времена на кнопках таймера в шапке тренировки — общие для всех устройств.", T.meta)
+    Txt("Времена на кнопках таймера — общие для всех устройств.", T.meta)
     Gap(10.dp)
     val editing = text
     if (editing == null) {

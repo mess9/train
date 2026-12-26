@@ -200,7 +200,9 @@ class AppState(private val scope: CoroutineScope) {
     var tools by clocks::tools
     /** С какой сборки открыть гантельбилдер; экран забирает и обнуляет. */
     var builderPreset: BuilderPreset? = null
-    /** Перестановка, чью плашку в отдыхе скрыли ✕: упражнение и проход подхода перед ней. */
+    /** Лист таймера и секундомера с главной: поверх нижнего меню, поэтому рисует его Main.kt. */
+    var homeTools by mutableStateOf(false)
+    /** Перестановка, чью плашку в отдыхе скрыли: упражнение и проход подхода перед ней. */
     var gearHidden by mutableStateOf<Pair<Uuid?, Int>?>(null)
 
     /** Однократный показ итогов после завершения на этом устройстве. */

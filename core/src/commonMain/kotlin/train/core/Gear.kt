@@ -467,6 +467,12 @@ data class GearPlan(
 )
 
 /**
+ * Груз от стольких кг — одна гантель (поперёк бёдер в мосте), россыпью блинов — только если такую
+ * не собрать. Легче — рюкзак: набирается поштучно из свободного.
+ */
+const val DUMBBELL_LOAD = 10.0
+
+/**
  * Расписать гантели и груз по ходу плана так, чтобы перебирать поменьше, а долгие грифы — реже
  * быстрых. В начале собираем сразу столько первых подходов, сколько влезет. Дальше жадно: у
  * подхода уже есть нужное — ничего не трогаем; нет — пересобираем самое дешёвое: быстрый гриф
@@ -579,6 +585,7 @@ fun Gear.schedule(needs: List<DumbbellNeed>): GearPlan {
         fun loadUp(taken: BooleanArray): Boolean {
             val load = need.load ?: return true
             if (slots.indices.any { !taken[it] && rounded(state[it]) == load } || packed?.let { roundWeight(weight(it)) } == load) return true
+            if (load >= DUMBBELL_LOAD && dumbbells(listOf(load), taken, null)) return true
             var best: Pair<Pack, List<Int>>? = null
             var bestCost = Double.MAX_VALUE
             val clearable = slots.indices.filter { !taken[it] && state[it] != null }
@@ -637,6 +644,11 @@ fun Gear.schedule(needs: List<DumbbellNeed>): GearPlan {
             }
         }
         if (failed) missing += need
+        // Один гриф мог смениться дважды: сняли ради гантели подхода, потом собрали на нём груз
+        val merged = changes.groupBy { it.slot }.map { (s, cs) -> Rebuild(s, cs.first().from, cs.last().to) }.filter { it.from != it.to }
+            .sortedBy { it.to == null } // сначала что собрать, потом с чего взяли блины
+        changes.clear()
+        changes += merged
         // Гантели пересобраны, а груз не вышел — перестановка всё равно была: записываем её
         if (changes.isNotEmpty() || repack) {
             // До первой перестановки гриф, которым ещё не работали, пересобирается даром: это «Начало»
@@ -665,7 +677,7 @@ fun Gear.schedule(needs: List<DumbbellNeed>): GearPlan {
 /**
  * Подход [need] по ходу сборок: [step] — перестановка перед ним (`null` — ничего не трогать),
  * [rig] — что на грифах после неё (по грифам набора, `null` — пустой), [uses] — какими из них
- * подход работает, [pack] — собранный груз.
+ * подход работает, [pack] — собранный груз, [loadSlot] — гриф с гантелью, что служит грузом.
  */
 data class GearMoment(
     val need: DumbbellNeed,
@@ -673,6 +685,7 @@ data class GearMoment(
     val rig: List<Dumbbell?>,
     val uses: List<Int>,
     val pack: Pack?,
+    val loadSlot: Int? = null,
 )
 
 /** Следующий существующий невыполненный подход; удалённая строка уже не ждёт своей сборки. */
@@ -693,8 +706,45 @@ fun Gear.moments(needs: List<DumbbellNeed>, plan: GearPlan): List<GearMoment> {
         step?.changes?.forEach { rig[it.slot] = it.to }
         if (step?.repack == true) pack = step.pack
         val uses = matchingSlots(need.weights, rig.toList()).orEmpty()
-        GearMoment(need, step, rig.toList(), uses, pack)
+        val loadSlot = need.load?.let { load ->
+            rig.indices.firstOrNull { s -> s !in uses && rig[s]?.let { roundWeight(weight(it)) } == load }
+        }
+        GearMoment(need, step, rig.toList(), uses, pack, loadSlot)
     }
+}
+
+/** Гантель [to] на грифе, где сейчас [from] (`null` — пустой). */
+data class Refit(val from: Dumbbell?, val to: Dumbbell)
+
+/** Блины [plates], штук каждого вида, которые надо снять с гантели [donor]; `null` — взять из груза. */
+data class PlateSource(val donor: Dumbbell?, val plates: List<Int>)
+
+/** Как из того, что на грифах, получить нужные гантели; [sources] — откуда блины, если свободных мало. */
+data class Refitting(val refits: List<Refit>, val sources: List<PlateSource>)
+
+/**
+ * Собрать [targets], когда на грифах [rig] (по грифам набора), а в рюкзаке [pack]: каждую — на своём
+ * грифе, где менять меньше всего.
+ */
+fun Gear.refit(rig: List<Dumbbell?>, pack: Pack?, targets: List<Dumbbell>): Refitting {
+    val slots = allSlots()
+    val taken = mutableSetOf<Int>()
+    val refits = targets.map { to ->
+        val slot = slots.indices.filter { slots[it] == to.handle && it !in taken }
+            .minByOrNull { s -> plates.indices.sumOf { abs((rig[s]?.side?.get(it) ?: 0) - to.side[it]) } }
+        slot?.let { taken += it }
+        Refit(slot?.let { rig[it] }, to)
+    }
+    // Свободно: запас без остальных гантелей и груза; блины меняемых грифов — тоже под рукой
+    val others = rig.filterIndexed { s, d -> d != null && s !in taken }.filterNotNull()
+    val free = others.fold(stock) { f, d -> minus(f, d) }.mapIndexed { i, n -> n - (pack?.plates?.get(i) ?: 0) }
+    val lack = plates.indices.map { i -> (targets.sumOf { 2 * it.side[i] } - free[i]).coerceAtLeast(0) }.toIntArray()
+    fun take(donor: Dumbbell?, has: (Int) -> Int): PlateSource? {
+        val got = plates.indices.map { i -> minOf(lack[i], has(i)).also { lack[i] -= it } }
+        return PlateSource(donor, got).takeIf { got.any { it > 0 } }
+    }
+    val sources = listOfNotNull(pack?.let { p -> take(null) { p.plates[it] } }) + others.mapNotNull { d -> take(d) { 2 * d.side[it] } }
+    return Refitting(refits, sources)
 }
 
 /** Подмножества по возрастанию размера: сначала пустое. */

@@ -46,6 +46,7 @@ import train.core.packRemaining
 import train.core.packText
 import train.core.plateName
 import train.core.present
+import train.core.refit
 import train.core.roundWeight
 import train.core.setup
 import train.core.sideText
@@ -60,7 +61,8 @@ val AppState.gear: Gear? get() = cache.profile?.gear?.takeIf { it.present.isNotE
 /**
  * С чего открыть гантельбилдер: гриф [handle] из [Gear.handles], вес [weight], пара ли и груз —
  * сборка из плана или тренировки. [dumbbells] — те самые блины, что в плане: пока выбор не
- * тронут, рисуются они, а не своя сборка гантельбилдера.
+ * тронут, рисуются они, а не своя сборка гантельбилдера. [now] — с тренировки: для любого
+ * выбранного веса видно, что снять и надеть на том, что сейчас на грифах.
  */
 data class BuilderPreset(
     val handle: Int?,
@@ -68,7 +70,11 @@ data class BuilderPreset(
     val pair: Boolean,
     val load: Double?,
     val dumbbells: List<Dumbbell> = emptyList(),
+    val now: RigNow? = null,
 )
+
+/** Что на грифах (по грифам набора) и в рюкзаке посреди тренировки. */
+class RigNow(val rig: List<Dumbbell?>, val pack: Pack?)
 
 @Composable
 fun DumbbellScreen(app: AppState) {
@@ -127,11 +133,13 @@ fun DumbbellScreen(app: AppState) {
         // Предустановка может отличаться от новой оптимальной сборки: груз берём после показанных блинов.
         val shownPack = remember(gear, built, wl) { wl?.let { gear.packRemaining(it, built) } }
 
+        val refit = remember(gear, built) { preset?.now?.let { gear.refit(it.rig, it.pack, built) } }
+
         if (w != null) {
             Gap(16.dp)
             Column(Modifier.fillMaxWidth().steelSlab().padding(horizontal = 10.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 built.forEachIndexed { n, d ->
-                    key(n) { DumbbellArt(gear, d, Modifier.fillMaxWidth().height(if (two) 112.dp else 158.dp), interactive = true) }
+                    key(n) { DumbbellArt(gear, d, Modifier.fillMaxWidth().height(if (two) 112.dp else 158.dp), against = refit?.refits?.getOrNull(n)?.from, interactive = true) }
                 }
             }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -150,6 +158,7 @@ fun DumbbellScreen(app: AppState) {
             }
             Gap(14.dp)
             WeightSlider(ws, i) { pick(it) }
+            refit?.let { RefitCard(gear, it) }
         }
 
         Section("Утяжелитель")

@@ -28,7 +28,7 @@ fun Rating?.barColor() = this?.color() ?: C.Done
 fun BlockRole.barColor() = when (this) {
     BlockRole.WARMUP -> Color(0xFF4B6852)
     BlockRole.MAIN -> Color(0xFF465B78)
-    BlockRole.COOLDOWN -> Color(0xFF76593F)
+    BlockRole.COOLDOWN -> Color(0xFF70506C)
 }
 
 /**

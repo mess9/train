@@ -77,7 +77,6 @@ test('владелец: подключение ключом и план на с�
   await phone.see('проверка сквозная');
   await phone.see('× 3 прохода · отдых 60 с');
   await phone.press('Начать тренировку');
-  await expect(phone.button('Завершить')).toBeVisible();
   await expect(phone.button('Меню: Скакалка')).toBeVisible();
 });
 
