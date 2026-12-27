@@ -54,13 +54,15 @@ test('замеры: период, последние 12, отдельные ме
   };
   const revealChart = locator => revealDown(locator, 149);
   const revealRow = locator => revealDown(locator, 64);
+  // Подпись точки — под графиком: он виден целиком, а она может остаться под нижней панелью
+  const seePoint = text => revealDown(page.getByText(text), 10);
   await phone.open();
   await phone.fill(page.getByRole('textbox').first(), key(), 0);
   await phone.press('Подключить');
   await phone.press('Замеры');
   const weight = await revealChart(page.getByLabel('График: Вес', { exact: true }));
   await phone.tapAt(weight.x + weight.width - 8, weight.y + 99);
-  await expect(page.getByText(/^\d+ .+ \d{4} · 79 кг$/)).toBeVisible();
+  await seePoint(/^\d+ .+ \d{4} · 79 кг$/);
   const waist = page.getByRole('button', { name: /^Тренд: Талия,/ });
   await revealRow(waist);
   await expect(waist).toHaveAccessibleName('Тренд: Талия, 87 см, −2 см за месяц');
@@ -71,7 +73,7 @@ test('замеры: период, последние 12, отдельные ме
   const rect = await revealChart(chart);
   // Последняя точка: нижняя линия (87) с отступом 0,5 при размахе 3 см.
   await phone.tapAt(rect.x + rect.width - 8, rect.y + 128 - 116 / 6);
-  await expect(page.getByText(/^\d+ .+ \d{4} · 87 см$/)).toBeVisible();
+  await seePoint(/^\d+ .+ \d{4} · 87 см$/);
   await page.screenshot({ path: info.outputPath('trends-month.png') });
 
   await phone.press('Главная');
@@ -99,14 +101,14 @@ test('замеры: период, последние 12, отдельные ме
   const flat = page.getByLabel('График: Жир по складкам', { exact: true });
   const f = await revealChart(flat);
   await phone.tapAt(f.x + f.width - 8, f.y + 70);
-  await expect(page.getByText(/^\d+ .+ \d{4} · 18 %$/)).toBeVisible();
+  await seePoint(/^\d+ .+ \d{4} · 18 %$/);
   await page.screenshot({ path: info.outputPath('trends-bodyfat.png') });
   const chest = page.getByRole('button', { name: /^Тренд: Грудь,/ });
   await phone.tap(chest);
   const single = page.getByLabel('График: Грудь', { exact: true });
   const c = await revealChart(single);
   await phone.tapAt(c.x + (42 + c.width - 8) / 2, c.y + 70);
-  await expect(page.getByText(/^\d+ .+ \d{4} · 101 см$/)).toBeVisible();
+  await seePoint(/^\d+ .+ \d{4} · 101 см$/);
 
   // Сводка с сервера недоступна, но локальные замеры, период и раскрытие работают.
   await context.setOffline(true);
