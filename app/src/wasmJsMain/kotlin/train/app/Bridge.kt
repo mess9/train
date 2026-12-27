@@ -30,7 +30,7 @@ import train.core.Storage
 
 actual fun lockState(): String = js("window.bridge.lock")
 
-actual fun wake(on: Boolean): Unit = js("window.bridge.wake(on)")
+internal actual fun holdScreen(on: Boolean): Unit = js("window.bridge.wake(on)")
 
 actual fun buzz(): Unit = js("navigator.vibrate && navigator.vibrate([200, 100, 200])")
 
@@ -42,7 +42,7 @@ private fun pulse(a: Int, pause: Int, b: Int): Unit = js("navigator.vibrate && n
 /** Web Audio; звук разблокирован первым касанием (index.html). */
 actual fun beep(clip: String): Unit = js("window.bridge.playClip('signal/' + clip + '.wav')")
 
-actual fun reducedMotion(): Boolean = js("matchMedia('(prefers-reduced-motion: reduce)').matches")
+internal actual fun systemReducedMotion(): Boolean = js("matchMedia('(prefers-reduced-motion: reduce)').matches")
 
 /** Браузер управляет только своим звуком: чужой плеер ему не виден. */
 actual val mediaKeys: Boolean = false

@@ -254,8 +254,9 @@ private fun Stopwatch(app: AppState) {
     LaunchedEffect(start, reset) {
         var second = t.stopwatchMs(frame) / 1000
         while (start != null || reset != null) {
-            // Не чаще 60 кадров в секунду: на экране 120 Гц пауза пропускает каждый второй
-            delay(10)
+            // Не чаще 60 кадров в секунду: на экране 120 Гц пауза пропускает каждый второй. Без анимаций
+            // маятник стоит, и кадр нужен только на смене цифры
+            delay(if (reducedMotion()) 1000 - t.stopwatchMs(Clock.System.now()) % 1000 else 10)
             withFrameMillis { frame = Clock.System.now() }
             if (app.tools.swStart != start || returning != reset) break
             if (reset != null && frame - reset.since >= PENDULUM_RETURN_MS.milliseconds) {
@@ -274,11 +275,11 @@ private fun Stopwatch(app: AppState) {
     }
     // Кадр читают только рисунок и клик: прочти его сама функция — плашка с кнопками собиралась бы заново на каждый
     val text by remember(t, reset) { derivedStateOf { mmss(t.stopwatchMs(frame).milliseconds) } }
-    fun angle() = (cos(PI * t.stopwatchMs(frame) / 1000.0) * PENDULUM_REST_ANGLE).toFloat() + (reset?.offsetAt(frame) ?: 0f)
+    fun angle() = if (reducedMotion()) PENDULUM_REST_ANGLE else (cos(PI * t.stopwatchMs(frame) / 1000.0) * PENDULUM_REST_ANGLE).toFloat() + (reset?.offsetAt(frame) ?: 0f)
     TimePlate(text, C.Text) { pendulum(angle()) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
         Btn("Сброс", {
-            returning = PendulumReturn(Clock.System.now(), angle() - PENDULUM_REST_ANGLE)
+            if (!reducedMotion()) returning = PendulumReturn(Clock.System.now(), angle() - PENDULUM_REST_ANGLE)
             app.tools = t.stopwatchReset()
         }, kind = Kind.Ghost)
         Btn(if (start != null) "Стоп" else "Старт", { app.tools = t.stopwatchToggle(Clock.System.now()) }, Modifier.widthIn(min = 140.dp), held = start != null)

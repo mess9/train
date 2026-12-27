@@ -1,5 +1,8 @@
 package train.app
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import io.ktor.client.HttpClient
 import train.core.Storage
@@ -10,8 +13,8 @@ import train.core.Storage
 /** `held` — замок `active-workout` у этой копии приложения, `busy` — у другой (вкладки браузера). */
 expect fun lockState(): String
 
-/** Не гасить экран: тренировка идёт. */
-expect fun wake(on: Boolean)
+/** Не гасить экран — средствами системы. Общий код зовёт [wake]: он учитывает настройку. */
+internal expect fun holdScreen(on: Boolean)
 
 /** Сигнал конца отдыха: два толчка. */
 expect fun buzz()
@@ -22,8 +25,8 @@ internal expect fun vibrate(h: Haptic)
 /** Сыграть запись [clip] — имя из [Signal]. */
 expect fun beep(clip: String)
 
-/** Система просит меньше движения: украшающие анимации не играют. */
-expect fun reducedMotion(): Boolean
+/** Анимации выключены в самой системе. Общий код зовёт [reducedMotion]: он учитывает и настройку. */
+internal expect fun systemReducedMotion(): Boolean
 
 /** Клавиша плеера, который играет в фоне (Spotify, YouTube Music…). */
 enum class MediaKey { Prev, PlayPause, Next }
@@ -173,15 +176,45 @@ enum class Haptic(val on: Int, val pause: Int = 0, val on2: Int = 0) {
  */
 expect val tapHaptics: Boolean
 
-/** Отклик на нажатия включён на этом телефоне (по умолчанию да). */
-var hapticsOn: Boolean = DeviceStorage.read("haptics") != "off"
-    set(value) {
-        field = value
-        DeviceStorage.write("haptics", if (value) "on" else "off")
+/** Настройка этого телефона, а не профиля: включена, пока не выключили. */
+class PhoneSwitch internal constructor(private val key: String) {
+    var on by mutableStateOf(DeviceStorage.read(key) != "off")
+        private set
+
+    fun toggle() {
+        on = !on
+        DeviceStorage.write(key, if (on) "on" else "off")
     }
+}
+
+/** Отклик на нажатия. */
+val hapticsSwitch = PhoneSwitch("haptics")
+
+/** Украшающие анимации. */
+val motionSwitch = PhoneSwitch("motion")
+
+/** Держать экран включённым, пока идёт тренировка или таймер. */
+val screenSwitch = PhoneSwitch("screen")
 
 fun haptic(h: Haptic) {
-    if (tapHaptics && hapticsOn) runCatching { vibrate(h) }
+    if (tapHaptics && hapticsSwitch.on) runCatching { vibrate(h) }
+}
+
+/** Меньше движения — выключили в приложении или в системе: украшающие анимации не играют. */
+fun reducedMotion(): Boolean = !motionSwitch.on || systemReducedMotion()
+
+private var wakeWanted = false
+
+/** Не гасить экран: идёт тренировка или таймер. Выключено в настройках ([screenSwitch]) — гаснет сам. */
+fun wake(on: Boolean) {
+    wakeWanted = on
+    holdScreen(on && screenSwitch.on)
+}
+
+/** Переключить удержание экрана — сразу, и посреди тренировки. */
+fun toggleScreenHold() {
+    screenSwitch.toggle()
+    wake(wakeWanted)
 }
 
 /** Поставил сердечко — свой толчок, снял — обычный. */

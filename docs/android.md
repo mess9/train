@@ -9,7 +9,7 @@
 - `AndroidHost.init` вызывается в `Application.onCreate`, до любого `DeviceStorage`: каталог хранилища
   задаёт он. Activity цепляется через `attach`: лаунчеры фото и «назад» регистрируются до `STARTED`.
 - Сон, пульс, шаги из Health Connect шлёт на сервер APK (ADR 0015): `app/.../Health.android.kt`,
-  экран — «Настройки» → «Сон и пульс». Ночи и дни считает `core/.../Health.kt`, агенту —
+  экран — «Настройки» → «Данные с часов». Ночи и дни считает `core/.../Health.kt`, агенту —
   `gym health days` и раздел в `brief`.
 
 ## Сборка

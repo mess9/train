@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -69,7 +70,7 @@ fun <T> ReorderColumn(
             val a = shift(k)
             a.snapTo(a.value + p)
             pending[k] = (pending[k] ?: 0f) - p
-            a.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+            if (reducedMotion()) a.snapTo(0f) else a.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
         }
     }
     val move by rememberUpdatedState(onMove)
@@ -109,7 +110,7 @@ fun <T> ReorderColumn(
             val k = key(item)
             key(k) {
                 val lifted = dragged == k
-                val scale by animateFloatAsState(if (lifted) 1.03f else 1f, spring(stiffness = Spring.StiffnessMedium))
+                val scale by animateFloatAsState(if (lifted) 1.03f else 1f, if (reducedMotion()) snap() else spring(stiffness = Spring.StiffnessMedium))
                 Box(
                     Modifier
                         .zIndex(if (lifted) 1f else 0f)

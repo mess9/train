@@ -242,19 +242,28 @@ private fun accessFields(): Pair<String, String> {
     return id to secret
 }
 
+/** Сверху — за чем заходят: отправка с часов, связь. Ключи и отладка — внизу, под раскрытием. */
 @Composable
 private fun Settings(app: AppState) {
-    var key by remember { mutableStateOf("") }
-    val s = app.session
     Page {
         BackLink("Назад", app::back)
         Txt("Настройки", T.h1)
+
+        app.rejected?.let { r ->
+            Section("Отвергнутая запись")
+            Txt("Сервер ответил ${r.status}: ${r.message}. Пока запись в очереди, остальные не уходят.", T.meta.copy(color = C.Soft))
+            Gap(10.dp)
+            Btn("Убрать её из очереди", app::dropRejected, Modifier.fillMaxWidth(), Kind.Ghost)
+        }
+
+        if (healthSupported) HealthSection()
+
         Section("Связь")
         Surface(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Txt(app.cache.me?.let { me -> me.name?.let { "$it · ${me.email}" } ?: me.email } ?: "Пользователь неизвестен", T.strong)
                 Txt("Связь: " + (linkText(app.link) ?: "есть"), T.meta)
-                Txt("Не отправлено: ${s?.outbox?.size ?: 0}", T.meta)
+                Txt("Не отправлено: ${app.session?.outbox?.size ?: 0}" + if (app.paused) " · отправка на паузе" else "", T.meta)
                 app.cache.savedAt?.let { Txt("Данные с сервера: ${it.date().dayMonth()}, ${it.clock()}", T.meta) }
             }
         }
@@ -265,46 +274,9 @@ private fun Settings(app: AppState) {
         Gap(10.dp)
         Btn(if (app.refreshing) "Обновляю…" else "Обновить данные", { app.refresh() }, Modifier.fillMaxWidth(), Kind.Ghost, enabled = !app.refreshing)
 
-        app.rejected?.let { r ->
-            Section("Отвергнутая запись")
-            Txt("Сервер ответил ${r.status}: ${r.message}. Пока запись в очереди, остальные не уходят.", T.meta.copy(color = C.Soft))
-            Gap(10.dp)
-            Btn("Убрать её из очереди", app::dropRejected, Modifier.fillMaxWidth(), Kind.Ghost)
-        }
-
-        Section("Сигнал отдыха")
-        Txt("В конце отдыха и таймера всегда звучит короткий сигнал.", T.meta)
-        Gap(10.dp)
-        CheckRow("Вибрация", "Два коротких толчка. На iPhone браузер не вибрирует — только звук", app.vibration) {
-            val on = !app.vibration
-            app.setVibration(on)
-            // Показать, какой она будет: тап — жест пользователя, браузер разрешает вибрацию
-            if (on) buzz()
-        }
-        app.profileError?.let {
-            Gap(8.dp)
-            LateTag(it)
-        }
-        Gap(8.dp)
-        if (tapHaptics) {
-            var haptics by remember { mutableStateOf(hapticsOn) }
-            CheckRow("Отклик на нажатия", "Короткий толчок на кнопках и оценках, у каждой оценки свой. Настройка этого телефона", haptics) {
-                haptics = !haptics
-                hapticsOn = haptics
-                if (haptics) haptic(Haptic.Normal)
-            }
-        } else {
-            CheckRow(
-                "Отклик на нажатия",
-                "Работает в приложении для Android. Браузеру короткие толчки на оценках система глушит",
-                on = false,
-                enabled = false,
-            ) {}
-        }
-
+        BatterySection(app)
         TimerPresets(app)
-
-        if (healthSupported) HealthSection()
+        ConnectionSection(app)
 
         Section("Версия")
         Surface(Modifier.fillMaxWidth()) {
@@ -326,37 +298,90 @@ private fun Settings(app: AppState) {
                 }
             }
         }
-
-        if (serverConfigurable) {
-            Section("Сервер")
-            Txt(serverOrigin().ifEmpty { "не задан" }, T.meta)
-            Gap(10.dp)
-            val access = accessFields()
-            Btn("Сохранить токен", { app.setAccess(access.first, access.second); app.refresh() }, Modifier.fillMaxWidth(), Kind.Ghost)
-        }
-
-        Section("Ключ")
-        Txt(
-            (if (serverConfigurable) "Ключ или ссылка с ключом: ссылка сменит и сервер. " else "") +
-                "Новый ключ заменит текущий. Очередь привязана к пользователю: с ключом другого она не отправится.",
-            T.meta,
-        )
-        Gap(10.dp)
-        TextArea(key, { key = it }, "Новый ключ", singleLine = true, minHeight = 46.dp)
-        app.connectError?.let {
-            Gap(8.dp)
-            LateTag(it)
-        }
-        Gap(10.dp)
-        Btn("Сменить ключ", { app.connect(key); key = "" }, Modifier.fillMaxWidth(), Kind.Ghost, enabled = key.isNotBlank())
-
-        Section("Проверка")
-        CheckRow("Пауза отправки", "Отметки копятся в очереди и не уходят на сервер", app.paused) { app.pauseSending(!app.paused) }
     }
 }
 
+/** Что расходует батарею на тренировке — выключателями. Вибрация — в профиле, остальное — на этом телефоне. */
+@Composable
+private fun BatterySection(app: AppState) {
+    Section("Экономия батареи")
+    Txt("Выключи лишнее — телефон проживёт дольше.", T.meta)
+    Gap(10.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val system = systemReducedMotion()
+        CheckRow(
+            "Анимации",
+            if (system) "Выключены в настройках телефона" else "Блик на текущем упражнении, маятник секундомера, движение блинов",
+            on = motionSwitch.on && !system,
+            enabled = !system,
+        ) { motionSwitch.toggle() }
+        CheckRow(
+            "Не гасить экран",
+            if (screenSwitch.on) "На тренировке и пока идёт таймер" else "Экран гаснет сам. Погас — конец отдыха и таймера может не прозвучать",
+            screenSwitch.on,
+        ) { toggleScreenHold() }
+        CheckRow(
+            "Вибрация в конце отдыха",
+            "И таймера — два коротких толчка. Звук будет и без неё" + if (tapHaptics) "" else ". На iPhone браузер не вибрирует",
+            app.vibration,
+        ) {
+            val on = !app.vibration
+            app.setVibration(on)
+            // Показать, какой она будет: тап — жест пользователя, браузер разрешает вибрацию
+            if (on) buzz()
+        }
+        if (tapHaptics) {
+            CheckRow("Отклик на нажатия", "Короткий толчок на кнопках и оценках, у каждой оценки свой", hapticsSwitch.on) {
+                hapticsSwitch.toggle()
+                haptic(Haptic.Normal)
+            }
+        } else {
+            CheckRow(
+                "Отклик на нажатия",
+                "Работает в приложении для Android. Браузеру короткие толчки на оценках система глушит",
+                on = false,
+                enabled = false,
+            ) {}
+        }
+        app.profileError?.let { LateTag(it) }
+    }
+}
+
+/** Ключ, токен и пауза отправки: нужны раз в полгода, поэтому свёрнуты. Есть что чинить — открыты сразу. */
+@Composable
+private fun ConnectionSection(app: AppState) {
+    var open by remember { mutableStateOf(app.paused || app.link == Link.KEY_REJECTED || (serverConfigurable && app.link == Link.ACCESS_LOGIN)) }
+    var key by remember { mutableStateOf("") }
+    Gap(18.dp)
+    Expander(if (serverConfigurable) "Сервер и ключи" else "Ключ", open, { open = !open }, T.sec)
+    if (!open) return
+    if (serverConfigurable) {
+        Gap(4.dp)
+        Txt("Сервер: " + serverOrigin().ifEmpty { "не задан" }, T.meta)
+        Gap(10.dp)
+        val access = accessFields()
+        Btn("Сохранить токен", { app.setAccess(access.first, access.second); app.refresh() }, Modifier.fillMaxWidth(), Kind.Ghost)
+        Gap(20.dp)
+    }
+    Txt(
+        (if (serverConfigurable) "Ключ или ссылка с ключом: ссылка сменит и сервер. " else "") +
+            "Новый ключ заменит текущий. Очередь привязана к пользователю: с ключом другого она не отправится.",
+        T.meta,
+    )
+    Gap(10.dp)
+    TextArea(key, { key = it }, "Новый ключ", singleLine = true, minHeight = 46.dp)
+    app.connectError?.let {
+        Gap(8.dp)
+        LateTag(it)
+    }
+    Gap(10.dp)
+    Btn("Сменить ключ", { app.connect(key); key = "" }, Modifier.fillMaxWidth(), Kind.Ghost, enabled = key.isNotBlank())
+    Gap(20.dp)
+    CheckRow("Пауза отправки", "Для проверки: отметки копятся в очереди и не уходят на сервер", app.paused) { app.pauseSending(!app.paused) }
+}
+
 /**
- * Health Connect → сервер (ADR 0015): доступ, итог последней отправки и «Отправить сейчас».
+ * Health Connect → сервер (ADR 0015): «Отправить сейчас», доступ и итог последней отправки.
  * Итог пишет фоновая задача — перечитываем, пока экран открыт.
  */
 @Composable
@@ -368,26 +393,29 @@ private fun HealthSection() {
             delay(2000)
         }
     }
-    Section("Сон и пульс")
-    Txt(
-        "Из Health Connect на сервер — для разбора тренировок: сон, шаги, пульс. В фоне раз в 8 часов и после " +
-            "тренировки. Пульс тренировки будет, если запустить её на браслете.",
-        T.meta,
-    )
+    Section("Данные с часов")
+    val st = state
+    if (st?.missing == true) Btn("Дать доступ", ::healthAsk, Modifier.fillMaxWidth())
+    else Btn("Отправить сейчас", { healthSend() }, Modifier.fillMaxWidth())
     Gap(10.dp)
-    state?.let { st ->
+    st?.let {
         Surface(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                st.lines.forEach { Txt(it, T.meta) }
+                it.lines.forEach { line -> Txt(line, T.meta) }
             }
         }
         Gap(10.dp)
-        if (st.missing) {
-            Btn("Дать доступ", ::healthAsk, Modifier.fillMaxWidth())
-            Gap(8.dp)
+        // Доступ не весь — что разрешено, всё равно уходит
+        if (it.missing) {
+            Btn("Отправить сейчас", { healthSend() }, Modifier.fillMaxWidth(), Kind.Ghost)
+            Gap(10.dp)
         }
     }
-    Btn("Отправить сейчас", { healthSend() }, Modifier.fillMaxWidth(), Kind.Ghost)
+    Txt(
+        "Сон, шаги и пульс из Health Connect. Сами уходят раз в 8 часов и после тренировки. " +
+            "Пульс тренировки будет, если запустить её на часах.",
+        T.meta,
+    )
 }
 
 /**
@@ -443,6 +471,7 @@ private fun CheckRow(title: String, sub: String, on: Boolean, enabled: Boolean =
         Modifier.fillMaxWidth().clip(RoundedCornerShape(Round.M)).background(C.Panel)
             .then(if (enabled) Modifier.tap(onClick) else Modifier.alpha(0.5f)).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.weight(1f)) {
             Txt(title, T.strong)

@@ -31,14 +31,14 @@ import java.util.Calendar
 /** Одна Activity — одна копия приложения: замок всегда свой. */
 actual fun lockState(): String = "held"
 
-actual fun wake(on: Boolean) {
+internal actual fun holdScreen(on: Boolean) {
     AndroidHost.wakeOn = on
     val w = AndroidHost.activity?.window ?: return
     if (on) w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     else w.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 }
 
-actual fun reducedMotion(): Boolean = !ValueAnimator.areAnimatorsEnabled()
+internal actual fun systemReducedMotion(): Boolean = !ValueAnimator.areAnimatorsEnabled()
 
 private val vibrator: Vibrator by lazy {
     val c = AndroidHost.context
@@ -49,7 +49,7 @@ private val vibrator: Vibrator by lazy {
 /**
  * Назначение вибрации — явно, «медиа». Без него Android 13+ считает короткий толчок откликом на
  * касание и глушит его, если в системе выключена вибрация при касании: оценки молчали бы. Свой
- * выключатель отклика у приложения есть ([hapticsOn]).
+ * выключатель отклика у приложения есть ([hapticsSwitch]).
  */
 private fun play(effect: VibrationEffect) {
     if (Build.VERSION.SDK_INT >= 33) vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_MEDIA))
