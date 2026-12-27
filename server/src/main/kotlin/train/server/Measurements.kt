@@ -97,9 +97,10 @@ class ProfileResource(private val db: Db, private val user: CurrentUser) {
         }
         body.gear?.problems()?.takeIf { it.isNotEmpty() }?.let { throw badRequest("gear: " + it.joinToString("; ")) }
         body.baskets?.problems()?.takeIf { it.isNotEmpty() }?.let { throw badRequest("baskets: " + it.joinToString("; ")) }
-        // Без gear и baskets — прежние: приложение старой версии их не знает и не должно стереть (ADR 0017, 0018)
+        body.coach?.problems()?.takeIf { it.isNotEmpty() }?.let { throw badRequest("coach: " + it.joinToString("; ")) }
+        // Без gear, baskets и coach — прежние: приложение старой версии их не знает и не должно стереть (ADR 0017–0019)
         val old by lazy { get() }
-        val saved = body.copy(gear = body.gear ?: old.gear, baskets = body.baskets ?: old.baskets)
+        val saved = body.copy(gear = body.gear ?: old.gear, baskets = body.baskets ?: old.baskets, coach = body.coach ?: old.coach)
         db.update("update app_user set profile = cast(? as jsonb) where id = ?", Json.of(Profile.serializer(), saved), user.id)
         return saved
     }

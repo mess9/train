@@ -88,6 +88,47 @@ class PlanCheckTest {
     }
 
     @Test
+    fun coachRulesReplaceDefaults() {
+        val body = plan()
+        val mainOnly = body.copy(blocks = listOf(body.blocks[1]))
+        assertEquals(emptyList(), check(mainOnly, profile.copy(coach = Coach(warmup = false, cooldown = false))))
+        assertEquals(
+            listOf("нет блока COOLDOWN: в каждом плане MAIN, COOLDOWN"),
+            check(mainOnly, profile.copy(coach = Coach(warmup = false))).map { it.text },
+        )
+        // Основной блок нужен всегда
+        val none = check(body.copy(blocks = listOf(body.blocks[0])), profile.copy(coach = Coach(cooldown = false)))
+        assertTrue(none.any { it.error && "нет блока MAIN" in it.text }, none.issuesText())
+
+        // Шаг 2,5: 10 годится, 6 и 2 — нет
+        val step = check(body, profile.copy(coach = Coach(weightStep = 2.5))).filter { it.error }.map { it.text }
+        assertEquals(
+            listOf("жим, подход 1: вес 6", "тяга, подход 1: вес 2").map { "Круг I · $it — только с шагом 2,5 кг" }, step,
+        )
+    }
+
+    @Test
+    fun slowChangesLimitIsFromCoach() {
+        val slow = Gear(listOf(Handle("гриф", 2.0, 100.0, 1, quick = false)), listOf(Plate("2", 2.0, 20.0, 4)))
+        // Одна гантель, вес меняется на каждом подходе: 6 → 10 → 6 → 10
+        val body = plan(main = listOf(item(squat, 6.0, 10.0, 6.0, 10.0)))
+        fun warned(coach: Coach?) = check(body, Profile(gear = slow, coach = coach)).any { "долгих перестановок" in it.text }
+        assertTrue(warned(null))
+        assertTrue(warned(Coach(slowChanges = 2)))
+        assertTrue(!warned(Coach(slowChanges = 3)))
+    }
+
+    @Test
+    fun coachProblemsAndOnboarding() {
+        assertEquals(emptyList(), Coach().problems())
+        assertEquals(1, Coach(slowChanges = -1).problems().size)
+        for (bad in listOf(0.0, 0.25, 0.75, 21.0)) assertEquals(1, Coach(weightStep = bad).problems().size, "$bad")
+        assertTrue(Profile().needsOnboarding && Profile(coach = Coach(style = " ")).needsOnboarding)
+        assertTrue(!Profile(coach = Coach(style = "мягко")).needsOnboarding)
+        assertEquals("шаг веса 0,5 кг · долгих перестановок гантелей до 2 · обязательно: разминка, заминка", Coach().rulesText())
+    }
+
+    @Test
     fun unknownExerciseIsError() {
         val stranger = ex("чужое")
         val issues = check(plan(main = listOf(item(stranger, null))), Profile())

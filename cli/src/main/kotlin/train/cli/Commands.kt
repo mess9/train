@@ -123,9 +123,9 @@ class PlanPutCmd : ApiCommand(
 class PlanCheck : ApiCommand(
     "check",
     """
-    Проверить состав плана без записи: три блока WARMUP → MAIN → COOLDOWN, веса с шагом 0,5, гантели
-    собираются из набора (gear), долгих перестановок не больше двух, шаги оборудования есть, корзины
-    профиля (baskets) ровные. Аргумент — файл JSON, - или ID записанного плана. Ошибки — код 1.
+    Проверить состав плана без записи: блоки WARMUP → MAIN → COOLDOWN, шаг веса, гантели собираются
+    из набора (gear), долгих перестановок немного, шаги оборудования есть, корзины профиля (baskets)
+    ровные. Шаг, предел перестановок, обязательность разминки и заминки — coach профиля. Аргумент — файл JSON, - или ID записанного плана. Ошибки — код 1.
     """.trimIndent(),
 ) {
     private val source by argument(help = "файл JSON, - для stdin или ID плана")
@@ -424,7 +424,7 @@ class ProfileGet : ApiCommand("get", "Профиль") {
     override suspend fun exec() = out(api.profile())
 }
 
-class ProfilePut : ApiCommand("put", "Заменить профиль. JSON: {name?, equipment?, notes?, vibration?, timerPresets?, heightCm?, birthDate?, gear?}; без gear набор гантелей прежний — его правит `gear put`") {
+class ProfilePut : ApiCommand("put", "Заменить профиль. JSON: {name?, equipment?, notes?, vibration?, timerPresets?, heightCm?, birthDate?, gear?, baskets?, coach?}; без gear, baskets и coach они прежние; набор гантелей правит `gear put`") {
     private val file by argument(help = "файл JSON или - для stdin")
     override suspend fun exec() {
         val text = readInput(file)

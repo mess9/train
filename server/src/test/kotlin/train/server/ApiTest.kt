@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test
 import train.core.ApiError
 import train.core.BODYWEIGHT
 import train.core.Basket
+import train.core.Coach
 import train.core.Comparison
 import train.core.Exercise
 import train.core.Gear
@@ -350,6 +351,14 @@ class ApiTest {
         assertEquals(baskets, api.put<_, Profile>("/api/profile", p).baskets)
         val twice = listOf(Basket("ноги", listOf(legs)), Basket("кор", listOf(legs)))
         assertEquals(400, api.spec().body(TrainJson.encodeToString(Profile.serializer(), p.copy(baskets = twice))).put("/api/profile").statusCode)
+
+        // Тренер — так же: без него прежний, `{}` сбрасывает, кривой шаг веса — 400; у другого пользователя пусто
+        val coach = Coach(style = "коротко и по делу", slowChanges = 4, cooldown = false)
+        api.put<_, Profile>("/api/profile", p.copy(coach = coach))
+        assertEquals(coach, api.put<_, Profile>("/api/profile", p).coach)
+        assertNull(newUser().get<Profile>("/api/profile").coach)
+        assertEquals(400, api.spec().body("""{"coach":{"weightStep":0.3}}""").put("/api/profile").statusCode)
+        assertEquals(Coach(), api.put<_, Profile>("/api/profile", p.copy(coach = Coach())).coach)
 
         val bench = api.exercise()
         val plan = api.plan(bench)

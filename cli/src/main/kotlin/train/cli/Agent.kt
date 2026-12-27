@@ -18,16 +18,20 @@ import train.client.ApiClient
 import train.core.AGENT_TEXT_LEGEND
 import train.core.BODYWEIGHT
 import train.core.BlockRole
+import train.core.COACH_ONBOARDING
 import train.core.Comparison
 import train.core.HealthExclusionCreate
 import train.core.JournalEntry
 import train.core.JournalPut
 import train.core.PlanStatus
 import train.core.Workout
+import train.core.coachRules
 import train.core.dm
 import train.core.dmy
+import train.core.needsOnboarding
 import train.core.newId
 import train.core.programText
+import train.core.rulesText
 import train.core.toShortText
 import train.core.toText
 import train.core.weekday
@@ -250,6 +254,9 @@ class BriefCmd : ApiCommand("brief", "Сводка для агента пере�
         val sections = listOf(
             "## легенда" to AGENT_TEXT_LEGEND,
             "## профиль\n> правила и ответы владельца — главнее привычек тренера; правка — profile get → profile put" to listOfNotNull(
+                COACH_ONBOARDING.takeIf { profile.needsOnboarding },
+                profile.coach?.style?.takeIf { it.isNotBlank() }?.let { "характер тренера (coach.style):\n$it" },
+                "правила плана (coach, проверяет plan check): " + profile.coachRules.rulesText(),
                 profile.heightCm?.let { "рост ${it.toInt()} см" },
                 weight?.let { "вес тела ${it.value} кг" }
                     ?: "вес тела неизвестен, в объёме он ноль — спроси владельца, хотя бы примерный, и запиши: gym measure add weight <кг>",

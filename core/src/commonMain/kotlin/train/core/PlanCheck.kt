@@ -5,35 +5,41 @@ import kotlin.uuid.Uuid
 
 // Состав плана проверяет код, а не агент пересчётом (ADR 0018): правила алгоритмические
 
-/** Долгих перестановок гантелей за тренировку больше этого — поменять веса или порядок. */
-const val SLOW_CHANGES_LIMIT = 2
-
 /** Замечание к составу плана: [error] — такой план не записывать, иначе — посмотреть и решить. */
 @Serializable
 data class PlanIssue(val error: Boolean, val text: String)
 
 /**
- * Правила состава плана: три блока по порядку, веса до 0,5 кг, гантели собираются из набора,
- * перестановок немного, шаги оборудования есть, корзины ровные. [exercises] — упражнения плана из
+ * Правила состава плана: блоки на месте и по порядку, веса с шагом владельца, гантели собираются
+ * из набора, перестановок немного, шаги оборудования есть, корзины ровные. Шаг, предел перестановок
+ * и обязательность разминки с заминкой — в [Profile.coach]. [exercises] — упражнения плана из
  * справочника; чего там нет — ошибка. Пусто — состав в порядке.
  */
 fun checkPlan(body: PlanBody, exercises: Map<Uuid, Exercise>, profile: Profile): List<PlanIssue> = buildList {
     fun err(text: String) = add(PlanIssue(true, text))
     fun warn(text: String) = add(PlanIssue(false, text))
     fun name(id: Uuid) = exercises[id]?.nameRu ?: id.toString()
+    val rules = profile.coachRules
     val labels = blockLabels(body.blocks)
     val items = body.blocks.flatMap { it.items }
 
     items.map { it.exerciseId }.distinct().filter { it !in exercises }.forEach { err("нет в справочнике: $it") }
 
     val roles = body.blocks.map { it.role }
-    BlockRole.entries.filter { it !in roles }.forEach { err("нет блока ${it.name}: в каждом плане WARMUP, MAIN и COOLDOWN") }
+    val required = BlockRole.entries.filter {
+        when (it) {
+            BlockRole.WARMUP -> rules.warmup
+            BlockRole.MAIN -> true
+            BlockRole.COOLDOWN -> rules.cooldown
+        }
+    }
+    required.filter { it !in roles }.forEach { err("нет блока ${it.name}: в каждом плане ${required.joinToString(", ")}") }
     if (roles != roles.sorted()) err("блоки не по порядку WARMUP → MAIN → COOLDOWN: ${roles.joinToString(" → ")}")
 
     body.blocks.forEachIndexed { bi, b ->
         for (i in b.items) i.sets.forEachIndexed { si, s ->
-            listOfNotNull(s.weight, s.extraWeight).filter { roundWeight(it) != it }.forEach { w ->
-                err("${labels[bi]} · ${name(i.exerciseId)}, подход ${si + 1}: вес ${kg(w)} — только с шагом 0,5 кг")
+            listOfNotNull(s.weight, s.extraWeight).filter { roundWeight(it) != it || it % rules.weightStep != 0.0 }.forEach { w ->
+                err("${labels[bi]} · ${name(i.exerciseId)}, подход ${si + 1}: вес ${kg(w)} — только с шагом ${kg(rules.weightStep)} кг")
             }
         }
     }
@@ -46,8 +52,8 @@ fun checkPlan(body: PlanBody, exercises: Map<Uuid, Exercise>, profile: Profile):
             val what = (n.weights.map { kg(it) } + listOfNotNull(n.load?.let { "груз ${kg(it)}" })).joinToString(" + ")
             err("не собрать из набора: ${n.at}: $what — ближайшее: gym dumbbell setup")
         }
-        if (gp.missing.isEmpty() && gp.slowChanges > SLOW_CHANGES_LIMIT) {
-            warn("долгих перестановок гантелей ${gp.slowChanges}, ориентир владельца — до $SLOW_CHANGES_LIMIT: поменяй веса или порядок, иначе скажи в отчёте")
+        if (gp.missing.isEmpty() && gp.slowChanges > rules.slowChanges) {
+            warn("долгих перестановок гантелей ${gp.slowChanges}, ориентир владельца — до ${rules.slowChanges}: поменяй веса или порядок, иначе скажи в отчёте")
         }
         if (body.equipment.isEmpty()) warn("гантели нужны, а шагов оборудования нет: gym dumbbell plan <id> --apply, потом турник, коврик")
     }

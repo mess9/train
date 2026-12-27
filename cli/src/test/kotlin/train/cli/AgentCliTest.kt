@@ -22,6 +22,7 @@ import train.core.DoneSet
 import train.core.HistorySession
 import train.core.Rating
 import train.core.TargetSet
+import train.core.Coach
 import train.core.Comparison
 import train.core.Exercise
 import train.core.HealthDay
@@ -202,6 +203,24 @@ class AgentCliTest {
         assertEquals(null, active.url.parameters["from"])
         assertTrue(recent.url.parameters["from"] != null)
         assertTrue(requests.single { it.url.encodedPath == "/api/history" }.url.parameters["since"] != null)
+    }
+
+    @Test
+    fun briefAsksToGetAcquaintedUntilCoachIsSet() {
+        fun brief(p: Profile) = run("brief") { req ->
+            if (req.url.encodedPath == "/api/profile") TrainJson.encodeToString(Profile.serializer(), p) else "[]"
+        }.also { assertEquals(0, it.statusCode, it.stderr) }.stdout
+
+        val fresh = brief(Profile())
+        assertTrue("profile put\nтренер не настроен — начни со знакомства" in fresh, fresh)
+        assertTrue("8 → coach.style" in fresh, fresh)
+        // Правила можно задать и до знакомства — характера всё ещё нет
+        assertTrue("тренер не настроен" in brief(Profile(coach = Coach(weightStep = 2.5))))
+
+        val set = brief(Profile(coach = Coach(style = "мягко, без шуток", warmup = false, cooldown = false)))
+        assertTrue("тренер не настроен" !in set, set)
+        assertTrue("характер тренера (coach.style):\nмягко, без шуток\n" in set, set)
+        assertTrue("до 2 · разминка и заминка по желанию\n" in set, set)
     }
 
     @Test

@@ -11,7 +11,8 @@ import kotlinx.serialization.Serializable
 import train.core.Dumbbell
 import train.core.Gear
 import train.core.PlanPut
-import train.core.SLOW_CHANGES_LIMIT
+import train.core.Profile
+import train.core.coachRules
 import train.core.decodeStrict
 import train.core.describe
 import train.core.dumbbellNeeds
@@ -34,8 +35,10 @@ import train.core.weights
 /** Команда расчёта: набор берёт из профиля. */
 abstract class DumbbellCommand(name: String, about: String) : TextCommand(name, about) {
     /** Набор из профиля; нет — ошибка с подсказкой. */
-    protected suspend fun gear(): Gear =
-        api.profile().gear?.takeIf { it.present.isNotEmpty() } ?: fail("набор гантелей не задан — `gym gear put`")
+    protected suspend fun gear(): Gear = api.profile().requireGear()
+
+    protected fun Profile.requireGear(): Gear =
+        gear?.takeIf { it.present.isNotEmpty() } ?: fail("набор гантелей не задан — `gym gear put`")
 }
 
 class GearGet : TextCommand("get", "Набор гантелей: грифы, блины, груз без грифа и что собирается (до 0,5)") {
@@ -167,7 +170,8 @@ class DumbbellPlan : DumbbellCommand(
     private val apply by option("--apply", help = "записать шаги в план").flag()
 
     override suspend fun exec() {
-        val g = gear()
+        val profile = api.profile()
+        val g = profile.requireGear()
         val plan = api.plan(id)
         val ids = plan.body.blocks.flatMap { b -> b.items.map { it.exerciseId } }.toSet()
         // Справочник не ответил — не гадать: одна гантель вместо пары испортит шаги плана
@@ -190,12 +194,13 @@ class DumbbellPlan : DumbbellCommand(
             }
         }
         if (json) return out(res)
+        val slowLimit = profile.coachRules.slowChanges
         echo(
             buildList {
                 if (steps.isEmpty()) add("гантели и груз в плане не нужны")
                 steps.forEach { add("${it.at} → ${it.setup}") }
                 add("перестановок: долгих ${res.slowChanges}, быстрых ${res.quickChanges}, груза ${res.packChanges}")
-                if (res.slowChanges > SLOW_CHANGES_LIMIT) add("долгих перестановок больше $SLOW_CHANGES_LIMIT — поменяй веса или порядок")
+                if (res.slowChanges > slowLimit) add("долгих перестановок больше $slowLimit — поменяй веса или порядок")
                 res.missing.forEach { add("не собрать: $it") }
                 if (apply) add("записано в план")
             }.joinToString("\n"),
