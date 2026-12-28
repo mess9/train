@@ -394,11 +394,12 @@ class McpTools(
 
     @Tool(
         name = "journal_add",
-        description = "Записать решение тренера: что решено, почему, когда пересмотреть. Пересмотр — новая запись с revises, старую не переписывай.",
+        description = "Записать решение тренера: что решено, почему, когда пересмотреть. Коротко и ёмко: вся запись до 300 знаков, " +
+            "только факты, цифры и условия, без рассуждений и пересказа плана. Пересмотр — новая запись с revises, старую не переписывай.",
         annotations = Annotations(title = "Записать решение", destructiveHint = false, openWorldHint = false),
     )
     fun journalAdd(
-        @ToolArg(description = "что решено") decision: String,
+        @ToolArg(description = "что решено, одна-две фразы") decision: String,
         @ToolArg(description = "почему: цифры, оценки, слова владельца") reason: String,
         @ToolArg(description = "когда пересмотреть: условие по факту или дата") review: String,
         @ToolArg(description = "id решений, которые эта запись пересматривает", required = false) revises: List<String>?,

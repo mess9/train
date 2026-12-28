@@ -277,9 +277,10 @@ fun List<WeekSummary>.toText(): String = joinToString("\n") { w ->
 
 /**
  * Журнал тренера, новые сначала: запись — шапка с решением, обоснование, условие пересмотра,
- * ссылки. [names] — названия упражнений.
+ * ссылки. [names] — названия упражнений; без [revisedIds] вместо id закрытых решений — их число:
+ * в `brief` они не нужны, а запись «закрыто: итоги» закрывает десятки.
  */
-fun List<JournalEntry>.toText(names: (Uuid) -> String? = { null }): String = joinToString("\n") { j ->
+fun List<JournalEntry>.toText(revisedIds: Boolean = true, names: (Uuid) -> String? = { null }): String = joinToString("\n") { j ->
     val about = j.exerciseIds.map { names(it) ?: it.toString() }.takeIf { it.isNotEmpty() }?.joinToString(", ", " [", "]") ?: ""
     val state = when {
         j.deletedAt != null -> " (в корзине)"
@@ -288,7 +289,7 @@ fun List<JournalEntry>.toText(names: (Uuid) -> String? = { null }): String = joi
     }
     val links = listOfNotNull(
         "id ${j.id}",
-        j.revises.takeIf { it.isNotEmpty() }?.let { "пересматривает ${it.joinToString(", ")}" },
+        j.revises.takeIf { it.isNotEmpty() }?.let { "пересматривает ${if (revisedIds) it.joinToString(", ") else it.size.toString()}" },
         j.revisedBy?.let { "пересмотрено записью $it" },
         j.workoutId?.let { "тренировка $it" },
         j.planId?.let { "план $it" },

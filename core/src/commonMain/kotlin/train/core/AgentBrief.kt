@@ -54,9 +54,12 @@ private const val BRIEF_HEALTH_LINES = 10
 /** Сколько неразобранных тренировок, кроме последней, `brief` показывает целиком. */
 private const val BRIEF_UNREVIEWED = 2
 
+/** Пересмотренные решения в `brief` — за столько дней, раньше — только число: за месяц их набирается с четверть сводки. */
+private const val BRIEF_REVISED_DAYS = 7
+
 /**
  * Всё для плана и разбора за один вызов, окно — [days] дней (по умолчанию месяц): профиль, планы,
- * журнал (действующие решения любой давности целиком, пересмотренные за окно — строкой), программа
+ * журнал (действующие решения любой давности целиком, пересмотренные за неделю — строкой, раньше — числом), программа
  * сейчас (по строке на упражнение: последний факт, план, действующее решение), недели, сон за 4
  * недели, последняя тренировка и неразобранные — те, на которые нет записи журнала, — и история
  * упражнений программы.
@@ -68,6 +71,7 @@ suspend fun AgentSource.briefText(today: LocalDate, days: Int = 30, weeks: Int =
     val plans = plans(from = today.minus(DatePeriod(days = 7)))
     val entries = (journal(active = true) + journal(from = since))
         .distinctBy { it.id }.sortedWith(compareByDescending<JournalEntry> { it.date }.thenByDescending { it.createdAt })
+    val revisedSince = maxOf(since, today.minus(DatePeriod(days = BRIEF_REVISED_DAYS - 1)))
     val ws = weeks(today.minus(DatePeriod(days = 7 * (weeks - 1))), today)
     val workouts = workouts(from = since).filter { !it.deleted && it.finishedAt != null }.sortedByDescending { it.startedAt }
     val reviewed = entries.mapNotNull { it.workoutId }.toSet()
@@ -113,9 +117,12 @@ suspend fun AgentSource.briefText(today: LocalDate, days: Int = 30, weeks: Int =
         // Пересмотренные — строкой: история «решил → поменял» видна, а текст не дублирует действующие
         "## журнал: действующие решения и записи за $days дн.\n> действующие — продолжай, не выводи заново; пересмотр — journal add --revises <id> (можно несколько)" to entries.partition { it.revisedBy == null }.let { (live, revised) ->
             listOfNotNull(
-                live.toText { names[it] }.ifEmpty { null },
+                live.toText(revisedIds = false) { names[it] }.ifEmpty { null },
                 revised.takeIf { it.isNotEmpty() }?.let {
-                    "### пересмотренные за $days дн. — кратко; целиком: gym journal list --from ${since}\n" + it.toShortText { id -> names[id] }
+                    val (fresh, older) = it.partition { e -> e.date >= revisedSince }
+                    val more = if (older.isEmpty()) "" else "раньше — ещё ${older.size}, загляни, прежде чем вернуть старую идею; "
+                    "### пересмотренные с ${revisedSince.dm()} — кратко; ${more}целиком: gym journal list --from $since\n" +
+                        fresh.toShortText { id -> names[id] }.ifEmpty { "—" }
                 },
             ).joinToString("\n\n")
         },

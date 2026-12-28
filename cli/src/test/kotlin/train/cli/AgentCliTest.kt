@@ -13,7 +13,11 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.minus
+import kotlinx.datetime.todayIn
 import kotlinx.serialization.builtins.ListSerializer
 import train.core.BODYWEIGHT
 import train.core.Block
@@ -48,6 +52,7 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Clock
 import kotlin.time.Instant
 
 /** Текстовый вывод для агента (ADR 0014): brief, compare, history, weeks, journal. */
@@ -227,7 +232,11 @@ class AgentCliTest {
     fun briefFoldsRevisedJournalEntries() {
         val old = newId()
         val live = newId()
+        val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
+        fun revised(daysAgo: Int, decision: String) = JournalEntry(newId(), today.minus(DatePeriod(days = daysAgo)), decision, "потому", "позже", revisedBy = live, createdAt = Instant.parse("2026-11-11T12:00:00Z"))
         val entries = listOf(
+            revised(5, "недавно отменённое"),
+            revised(9, "прошлая затея"),
             JournalEntry(live, LocalDate(2026, 11, 12), "держать 45 кг", "три ✓", "два ✕", exerciseIds = listOf(bench.id), revises = listOf(old), createdAt = Instant.parse("2026-11-12T12:00:00Z")),
             JournalEntry(old, LocalDate(2026, 11, 11), "держать 40 кг", "два ✕ на 10-м", "три ✓ подряд", exerciseIds = listOf(bench.id), revisedBy = live, createdAt = Instant.parse("2026-11-11T12:00:00Z")),
         )
@@ -240,10 +249,14 @@ class AgentCliTest {
             }
         }
         assertEquals(0, r.statusCode, r.stderr)
-        // Действующая — целиком, пересмотренная — одной строкой без обоснования
+        // Действующая — целиком, пересмотренная за неделю — одной строкой без обоснования
         assertTrue("12.11.2026 [Жим] решение: «держать 45 кг»\n  почему: «три ✓»" in r.stdout, r.stdout)
-        assertTrue("### пересмотренные за 30 дн. — кратко; целиком: gym journal list --from " in r.stdout, r.stdout)
-        assertTrue("\n11.11 [Жим] «держать 40 кг»\n" in r.stdout, r.stdout)
+        assertTrue(" — кратко; раньше — ещё 2, загляни, прежде чем вернуть старую идею; целиком: gym journal list --from " in r.stdout, r.stdout)
+        assertTrue(" «недавно отменённое»\n" in r.stdout, r.stdout)
+        // Закрытые решения — числом, их id brief не печатает
+        assertTrue("id $live · пересматривает 1\n" in r.stdout && old.toString() !in r.stdout, r.stdout)
+        // Старше недели — только числом
+        assertTrue("прошлая затея" !in r.stdout && "держать 40 кг" !in r.stdout, r.stdout)
         assertTrue("два ✕ на 10-м" !in r.stdout, r.stdout)
     }
 
