@@ -76,6 +76,14 @@
   `getByText(...).toHaveCount(0)` считает и такие узлы. Меняющийся текст выноси из `tap`-узла
   либо задавай подпись сам через `clearAndSetSemantics`/`contentDescription` (`PhotoCompare.CompareSlot`, `SetViews`).
 
+## MCP
+
+Живая проверка — агентом, у которого есть только инструменты `/mcp`. В `mcp.json` (вне репо):
+`{"mcpServers":{"train":{"type":"http","url":"http://127.0.0.1:7313/mcp","headers":{"Authorization":"Bearer dev-key"}}}}`.
+Из пустой папки, иначе он прочтёт `AGENTS.md`:
+`claude -p --model haiku --mcp-config mcp.json --strict-mcp-config --tools "" --allowedTools mcp__train --output-format stream-json --verbose "…"`.
+Два сценария: знакомство новичка с первым планом и разбор тренировки в новом разговоре.
+
 ## Wasm
 
 - Ошибка Ktor JS при отключённой сети (`Fail to fetch`) может быть `Throwable`, а не

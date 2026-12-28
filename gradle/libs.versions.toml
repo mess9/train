@@ -2,6 +2,8 @@
 kotlin = "2.4.21"
 compose = "1.12.2"
 quarkus = "3.40.1"
+# Не в BOM: ветка 2.1 собрана на Quarkus 3.40
+quarkus-mcp = "2.1.1"
 ktor = "3.6.1"
 serialization = "1.12.0"
 coroutines = "1.11.0"
@@ -54,6 +56,7 @@ quarkus-flyway = { module = "io.quarkus:quarkus-flyway" }
 flyway-postgresql = { module = "org.flywaydb:flyway-database-postgresql" }
 quarkus-smallrye-openapi = { module = "io.quarkus:quarkus-smallrye-openapi" }
 quarkus-smallrye-health = { module = "io.quarkus:quarkus-smallrye-health" }
+quarkus-mcp-server = { module = "io.quarkiverse.mcp:quarkus-mcp-server-http", version.ref = "quarkus-mcp" }
 quarkus-junit = { module = "io.quarkus:quarkus-junit5" }
 rest-assured = { module = "io.rest-assured:rest-assured" }
 

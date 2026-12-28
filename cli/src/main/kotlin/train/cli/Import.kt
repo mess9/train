@@ -13,6 +13,7 @@ import kotlinx.serialization.json.jsonObject
 import train.client.ApiException
 import train.client.PutResult
 import train.core.Measurement
+import train.core.PLAN_OUTPUT_ONLY
 import train.core.PlanPut
 import train.core.SetFact
 import train.core.SyncPut

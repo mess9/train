@@ -26,6 +26,7 @@ import train.core.PlanPut
 import train.core.PlanStatus
 import train.core.Plate
 import train.core.Profile
+import train.core.SetupOut
 import train.core.TargetSet
 import train.core.TrainJson
 import train.core.newId

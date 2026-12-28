@@ -21,6 +21,7 @@ dependencies {
     implementation("io.quarkus:quarkus-security")
     implementation("io.quarkus:quarkus-micrometer-registry-prometheus")
     implementation(libs.quarkus.smallrye.health)
+    implementation(libs.quarkus.mcp.server)
 
     testImplementation(libs.quarkus.junit)
     testImplementation(libs.rest.assured)
@@ -72,6 +73,16 @@ val appDist by tasks.registering(Sync::class) {
 
 sourceSets.main {
     resources.srcDir(appDist)
+}
+
+// Методика тренера для агента без CLI (ADR 0020): тот же skill, а не копия
+tasks.processResources {
+    val skill = rootProject.layout.projectDirectory.dir(".agents/skills/gym")
+    inputs.file(skill.file("SKILL.md")) // без skill сборка падает, а не отдаёт пустую методику
+    from(skill) {
+        include("SKILL.md", "body.md", "catalog.md")
+        into("skill")
+    }
 }
 
 tasks.test {

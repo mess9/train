@@ -1,6 +1,10 @@
 package train.core
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.uuid.Uuid
 
 // Состав плана проверяет код, а не агент пересчётом (ADR 0018): правила алгоритмические
@@ -90,3 +94,31 @@ private fun blockLabels(blocks: List<Block>): List<String> {
 /** Замечания текстом: ошибки первыми. */
 fun List<PlanIssue>.issuesText(): String =
     sortedByDescending { it.error }.joinToString("\n") { (if (it.error) "ошибка: " else "внимание: ") + it.text }
+
+/**
+ * Поля вывода `plan get`, которых нет во вводе (`id`, `version`, `status`…): их отбрасываем,
+ * остальное разбирается строго — опечатка в имени поля даёт ошибку, а не теряется.
+ */
+val PLAN_OUTPUT_ONLY: Set<String> = names(Plan.serializer().descriptor) - names(PlanPut.serializer().descriptor)
+
+private fun names(d: SerialDescriptor) = (0 until d.elementsCount).map(d::getElementName).toSet()
+
+/**
+ * План, который прислал агент: ID — [id], поле `id` в самом JSON или новый. Вывод `plan get` годится
+ * как есть. Ошибка — [IllegalArgumentException] с текстом для агента.
+ */
+fun decodePlan(text: String, id: Uuid? = null): Pair<Uuid, PlanPut> {
+    val json = try {
+        TrainJson.parseToJsonElement(text) as? JsonObject
+    } catch (e: SerializationException) {
+        throw IllegalArgumentException("не JSON-объект: ${e.message}")
+    } ?: throw IllegalArgumentException("не JSON-объект")
+    val planId = id ?: (json["id"] as? JsonPrimitive)?.content
+        ?.let { s -> runCatching { Uuid.parse(s) }.getOrElse { throw IllegalArgumentException("не UUID: $s") } } ?: newId()
+    val body = try {
+        decodeStrict(PlanPut.serializer(), JsonObject(json - PLAN_OUTPUT_ONLY).toString())
+    } catch (e: IllegalArgumentException) {
+        throw IllegalArgumentException("план не разобран: ${e.message}")
+    }
+    return planId to body
+}

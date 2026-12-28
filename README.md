@@ -27,6 +27,20 @@ New-Item -ItemType Junction .claude/skills -Target .agents/skills
 
 Глобально, из любой папки, — например, `skillshare link .agents/skills/gym --name gym`.
 
+### Тренер без CLI: MCP
+
+Любой клиент MCP — на телефоне, в боте, Claude Code — подключается к серверу сам (ADR 0020):
+
+| Настройка | Значение |
+|---|---|
+| Адрес | `https://<сервер>/mcp`, транспорт Streamable HTTP |
+| Заголовок | `Authorization: Bearer <ключ API>` — у каждого пользователя свой |
+| За Cloudflare Access | ещё `CF-Access-Client-Id` и `CF-Access-Client-Secret` сервисного токена |
+
+Skill и инструкции ставить не нужно: сервер подсказывает агенту начать с `brief` и `guide`.
+
+### Справочник упражнений
+
 Справочник упражнений — в базе, свежий сервер стартует с пустым. Картинки и шаги техники
 приходят из внешнего датасета: где взять и как подключить — [docs/dataset.md](docs/dataset.md).
 Своя картинка или гифка упражнения — `gym exercise media <id> <файл>`, хранится в

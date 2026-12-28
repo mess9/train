@@ -24,7 +24,6 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atTime
 import kotlinx.datetime.toInstant
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -39,12 +38,10 @@ import train.core.ExerciseCreate
 import train.core.ExercisePatch
 import train.core.Measurement
 import train.core.PhotoPatch
-import train.core.Plan
-import train.core.PlanBody
-import train.core.PlanIssue
 import train.core.PlanPut
-import train.core.checkPlan
+import train.core.decodePlan
 import train.core.issuesText
+import train.core.planIssues
 import train.core.Profile
 import train.core.RecordType
 import train.core.SyncPut
@@ -113,7 +110,7 @@ class PlanPutCmd : ApiCommand(
 
     override suspend fun exec() {
         val (planId, body) = readPlan(readInput(file), id)
-        val issues = planIssues(api, body.body, planId)
+        val issues = api.source().planIssues(body.body, planId)
         if (!force && issues.any { it.error }) fail("план не записан:\n" + issues.issuesText())
         out(accepted(api.putPlan(planId, body)) { "план уже начат (${it.startedAt}) — меняется только новый план" })
         if (issues.isNotEmpty()) echo(issues.issuesText(), err = true)
@@ -134,43 +131,15 @@ class PlanCheck : ApiCommand(
         val (planId, body) = runCatching { Uuid.parse(source) }.getOrNull()
             ?.let { id -> api.plan(id).let { it.id to PlanPut(it.date, it.title, it.body) } }
             ?: readPlan(readInput(source), null)
-        val issues = planIssues(api, body.body, planId)
+        val issues = api.source().planIssues(body.body, planId)
         echo(issues.issuesText().ifEmpty { "состав в порядке" })
         if (issues.any { it.error }) throw ProgramResult(1)
     }
 }
 
 /** План из JSON: ID — [id], поле `id` в файле или новый; разбор строгий. */
-private fun ApiCommand.readPlan(text: String, id: Uuid?): Pair<Uuid, PlanPut> {
-    val json = runCatching { TrainJson.parseToJsonElement(text).jsonObject }
-        .getOrElse { fail("не JSON-объект: ${it.message}") }
-    val planId = id ?: (json["id"] as? JsonPrimitive)?.content?.let(::parseUuid) ?: newId()
-    val body = runCatching { decodeStrict(PlanPut.serializer(), JsonObject(json - PLAN_OUTPUT_ONLY).toString()) }
-        .getOrElse { fail("план не разобран: ${it.message}") }
-    return planId to body
-}
-
-/** Состав плана против справочника и профиля; `<id>` в подсказках — ID этого плана. */
-private suspend fun planIssues(api: ApiClient, body: PlanBody, planId: Uuid): List<PlanIssue> {
-    val ids = body.blocks.flatMap { b -> b.items.map { it.exerciseId } }.toSet()
-    // Нет в справочнике — 404: это замечание проверки, а не сбой команды
-    val exercises = ids.mapNotNull { id ->
-        try {
-            api.exercise(id)
-        } catch (e: ApiException) {
-            if (e.status == 404) null else throw e
-        }
-    }.associateBy { it.id }
-    return checkPlan(body, exercises, api.profile()).map { it.copy(text = it.text.replace("<id>", planId.toString())) }
-}
-
-/**
- * Поля вывода `plan get`, которых нет во вводе (`id`, `version`, `status`…): их отбрасываем,
- * остальное разбирается строго — опечатка в имени поля даёт ошибку, а не теряется.
- */
-internal val PLAN_OUTPUT_ONLY: Set<String> = names(Plan.serializer().descriptor) - names(PlanPut.serializer().descriptor)
-
-private fun names(d: SerialDescriptor) = (0 until d.elementsCount).map(d::getElementName).toSet()
+private fun ApiCommand.readPlan(text: String, id: Uuid?): Pair<Uuid, PlanPut> =
+    runCatching { decodePlan(text, id) }.getOrElse { fail(it.message ?: "план не разобран") }
 
 class PlanList : ApiCommand("list", "Планы, по дате; удалённые — в `trash list`") {
     private val from by option("--from", help = "с даты, YYYY-MM-DD").date()

@@ -14,6 +14,8 @@ COPY client client
 COPY cli cli
 COPY app app
 COPY server server
+# Методика тренера: сервер отдаёт её агенту через MCP (ADR 0020), CLI-тест сверяет пример плана
+COPY .agents/skills/gym .agents/skills/gym
 # Кэш Gradle (зависимости, Node и binaryen для wasm) переживает пересборки образа
 RUN --mount=type=cache,target=/root/.gradle \
     sh gradlew --no-daemon :server:quarkusBuild
@@ -21,7 +23,6 @@ RUN --mount=type=cache,target=/root/.gradle \
 # Тесты без Postgres: core, client, cli. Результат нужен только в кэше BuildKit:
 # docker buildx build --target test --output type=cacheonly .
 FROM build AS test
-COPY .agents/skills/gym/SKILL.md .agents/skills/gym/SKILL.md
 RUN --mount=type=cache,target=/root/.gradle \
     sh gradlew --no-daemon :core:jvmTest :client:jvmTest :cli:test
 

@@ -11,30 +11,23 @@ import com.github.ajalt.clikt.parameters.options.required
 import com.github.ajalt.clikt.parameters.types.int
 import com.github.ajalt.clikt.parameters.types.restrictTo
 import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.minus
 import kotlinx.datetime.todayIn
 import train.client.ApiClient
+import train.client.ApiException
 import train.core.AGENT_TEXT_LEGEND
+import train.core.AgentSource
 import train.core.BODYWEIGHT
-import train.core.BlockRole
-import train.core.COACH_ONBOARDING
-import train.core.Comparison
+import train.core.briefText
+import train.core.compareText
+import train.core.journalText
 import train.core.HealthExclusionCreate
-import train.core.JournalEntry
 import train.core.JournalPut
-import train.core.PlanStatus
-import train.core.Workout
-import train.core.coachRules
-import train.core.dm
 import train.core.dmy
-import train.core.needsOnboarding
 import train.core.newId
-import train.core.programText
-import train.core.rulesText
-import train.core.toShortText
 import train.core.toText
-import train.core.weekday
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
@@ -47,14 +40,24 @@ abstract class TextCommand(name: String, about: String) : ApiCommand(name, about
     protected val json by option("--json", help = "JSON вместо текста").flag()
 }
 
-/** Названия упражнений по id: то, чего нет в самом ответе (замены, журнал). */
-private suspend fun names(api: ApiClient, ids: Collection<Uuid>): Map<Uuid, String> =
-    ids.toSet().mapNotNull { id -> runCatching { id to api.exercise(id).nameRu }.getOrNull() }.toMap()
+/** Данные для текстов агента — с сервера. */
+internal fun ApiClient.source(): AgentSource = ApiSource(this)
 
-private suspend fun compareText(api: ApiClient, c: Comparison, planNotes: Boolean): String {
-    val items = c.blocks.flatMap { it.items }
-    val names = names(api, items.mapNotNull { it.replacedFrom })
-    return c.toText({ names[it] }, planNotes)
+private class ApiSource(private val api: ApiClient) : AgentSource {
+    override suspend fun profile() = api.profile()
+    override suspend fun exercise(id: Uuid) = try {
+        api.exercise(id)
+    } catch (e: ApiException) {
+        if (e.status == 404) null else throw e
+    }
+    override suspend fun bodyweights() = api.measurements(BODYWEIGHT)
+    override suspend fun plans(from: LocalDate) = api.plans(from)
+    override suspend fun journal(from: LocalDate?, active: Boolean) = api.journal(from = from, active = active)
+    override suspend fun weeks(from: LocalDate, to: LocalDate) = api.weeks(from, to)
+    override suspend fun workouts(from: LocalDate) = api.workouts(from)
+    override suspend fun history(since: LocalDate) = api.history(since = since)
+    override suspend fun compare(workoutId: Uuid) = api.compare(workoutId)
+    override suspend fun health(from: LocalDate, to: LocalDate) = api.health(from, to)
 }
 
 class CompareCmd : TextCommand("compare", "План против факта по тренировке: подходы, итоги, прошлые результаты") {
@@ -65,7 +68,7 @@ class CompareCmd : TextCommand("compare", "План против факта по
 
     override suspend fun exec() {
         val c = api.compare(id)
-        if (json) out(c) else echo(compareText(api, c, notes))
+        if (json) out(c) else echo(api.source().compareText(c, notes))
     }
 }
 
@@ -167,7 +170,7 @@ class JournalAdd : TextCommand(
 
     override suspend fun exec() {
         val e = api.putJournal(id ?: newId(), JournalPut(date ?: today(), decision, reason, review, workout, plan, exercises, revises))
-        if (json) out(e) else names(api, e.exerciseIds).let { names -> echo(listOf(e).toText { names[it] }) }
+        if (json) out(e) else echo(api.source().journalText(listOf(e)))
     }
 }
 
@@ -181,10 +184,7 @@ class JournalList : TextCommand("list", "Журнал тренера, новые
 
     override suspend fun exec() {
         val list = api.journal(from, to, exercise, limit, active, deleted)
-        if (json) out(list) else {
-            val names = names(api, list.flatMap { it.exerciseIds })
-            echo(list.toText { names[it] }.ifEmpty { "журнал пуст" })
-        }
+        if (json) out(list) else echo(api.source().journalText(list).ifEmpty { "журнал пуст" })
     }
 }
 
@@ -199,108 +199,15 @@ class JournalRestore : TextCommand("restore", "Вернуть запись жу�
     private val id by argument("id").uuid()
     override suspend fun exec() {
         val e = api.restoreJournal(id)
-        if (json) out(e) else names(api, e.exerciseIds).let { names -> echo(listOf(e).toText { names[it] }) }
+        if (json) out(e) else echo(api.source().journalText(listOf(e)))
     }
 }
 
-/** Сон в `brief`: итог за столько дней, построчно — последние [BRIEF_HEALTH_LINES]. */
-private const val BRIEF_HEALTH_DAYS = 28
-private const val BRIEF_HEALTH_LINES = 10
-
-/** Сколько неразобранных тренировок, кроме последней, `brief` показывает целиком. */
-private const val BRIEF_UNREVIEWED = 2
-
-/**
- * Всё для плана и разбора за один вызов, окно — [days] дней (по умолчанию месяц): профиль, планы,
- * журнал (действующие решения любой давности целиком, пересмотренные за окно — строкой), программа
- * сейчас (по строке на упражнение: последний факт, план, действующее решение), недели, сон за 4
- * недели, последняя тренировка и неразобранные — те, на которые нет записи журнала, — и история
- * упражнений программы.
- */
 class BriefCmd : ApiCommand("brief", "Сводка для агента перед планом или разбором: профиль, планы, журнал, программа сейчас, недели, сон, тренировки, история") {
     private val days by option("--days", help = "окно журнала, тренировок и истории, по умолчанию 30").int().restrictTo(1, 365).default(30)
     private val weeks by option("--weeks", help = "сколько недель, по умолчанию 8").int().restrictTo(1, 104).default(8)
 
     override fun help(context: Context) = super.help(context) + "\n\n" + AGENT_TEXT_LEGEND
 
-    override suspend fun exec() {
-        val today = today()
-        val since = today.minus(DatePeriod(days = days - 1))
-        val profile = api.profile()
-        val weight = api.measurements(BODYWEIGHT).maxByOrNull { it.measuredAt }
-        val plans = api.plans(from = today.minus(DatePeriod(days = 7)))
-        val entries = (api.journal(active = true) + api.journal(from = since))
-            .distinctBy { it.id }.sortedWith(compareByDescending<JournalEntry> { it.date }.thenByDescending { it.createdAt })
-        val ws = api.weeks(today.minus(DatePeriod(days = 7 * (weeks - 1))), today)
-        val workouts = api.workouts(from = since).filter { !it.deleted && it.finishedAt != null }.sortedByDescending { it.startedAt }
-        val reviewed = entries.mapNotNull { it.workoutId }.toSet()
-        val unreviewed = workouts.drop(1).filter { it.id !in reviewed }
-        val history = api.history(since = since)
-        // Названия из истории уже есть: запрашиваем только упражнения журнала, шагов оборудования, новые в планах и корзинах
-        val planned = plans.filter { it.status != PlanStatus.STARTED }
-            .flatMap { p -> p.body.blocks.filter { it.role == BlockRole.MAIN }.flatMap { b -> b.items.map { it.exerciseId } } }
-        val known = history.associate { it.exerciseId to it.name }
-        val names = known + names(api, entries.flatMap { it.exerciseIds } + plans.flatMap { p -> p.body.equipment.mapNotNull { it.exerciseId } } +
-            (planned + profile.baskets.orEmpty().flatMap { it.exerciseIds } - known.keys))
-        // Сервер без /health (ещё не обновлён) — раздел пустой, brief работает
-        val health = runCatching { api.health(today.minus(DatePeriod(days = BRIEF_HEALTH_DAYS - 1)), today) }.getOrNull()
-
-        suspend fun workout(w: Workout): String {
-            val mark = if (w.id in reviewed) "" else " · не разобрана"
-            return "### ${(w.date?.dmy() ?: "")}$mark\n" + compareText(api, api.compare(w.id), planNotes = false)
-        }
-
-        // Под заголовком — строка «> …»: что в разделе и как его читать, чтобы skill не пересказывал вывод
-        val sections = listOf(
-            "## легенда" to AGENT_TEXT_LEGEND,
-            "## профиль\n> правила и ответы владельца — главнее привычек тренера; правка — profile get → profile put" to listOfNotNull(
-                COACH_ONBOARDING.takeIf { profile.needsOnboarding },
-                profile.coach?.style?.takeIf { it.isNotBlank() }?.let { "характер тренера (coach.style):\n$it" },
-                "правила плана (coach, проверяет plan check): " + profile.coachRules.rulesText(),
-                profile.heightCm?.let { "рост ${it.toInt()} см" },
-                weight?.let { "вес тела ${it.value} кг" }
-                    ?: "вес тела неизвестен, в объёме он ноль — спроси владельца, хотя бы примерный, и запиши: gym measure add weight <кг>",
-                profile.equipment?.let { "оборудование: $it" },
-                profile.gear?.takeIf { it.handles.isNotEmpty() }?.let { "гантели (фактический вес, `gym dumbbell …`):\n${it.toText()}" },
-                profile.baskets?.takeIf { it.isNotEmpty() }?.let { bs ->
-                    "корзины (их считает plan check):\n" + bs.joinToString("\n") { b ->
-                        "${b.name}${if (b.even) "" else " (вне счёта)"}: " + b.exerciseIds.joinToString(", ") { names[it] ?: it.toString() }
-                    }
-                },
-                profile.notes?.let { "заметки:\n$it" },
-            ).joinToString("\n"),
-            "## планы с недели назад\n> overdue — не начат в срок: перенести (plan put --id) или убрать (plan rm); строки под планом — шаги оборудования" to plans.sortedBy { it.date }.joinToString("\n") {
-                "${it.date.weekday()} ${it.date.dm()} «${it.title ?: "без названия"}» ${it.status.name.lowercase()} v${it.version} · id ${it.id}" +
-                    it.body.equipment.joinToString("") { step -> "\n  ${step.label { id -> names[id] }} → ${step.setup}" }
-            },
-            // Пересмотренные — строкой: история «решил → поменял» видна, а текст не дублирует действующие
-            "## журнал: действующие решения и записи за $days дн.\n> действующие — продолжай, не выводи заново; пересмотр — journal add --revises <id> (можно несколько)" to entries.partition { it.revisedBy == null }.let { (live, revised) ->
-                listOfNotNull(
-                    live.toText { names[it] }.ifEmpty { null },
-                    revised.takeIf { it.isNotEmpty() }?.let {
-                        "### пересмотренные за $days дн. — кратко; целиком: gym journal list --from ${since}\n" + it.toShortText { id -> names[id] }
-                    },
-                ).joinToString("\n\n")
-            },
-            // Состояние программы одним взглядом; подробности — в журнале выше и в истории ниже
-            "## программа сейчас — последний факт | план | действующее решение\n" +
-                "> ♥/👎 — последняя отметка владельца с днём; плато N — тренировок после рекорда; ближайший не начатый план, " +
-                "«нет в планах» — выпало; «решения нет» — не записано; после · — готовые --revises для закрытия" to programText(history, plans, entries) { names[it] },
-            "## недели с понедельника\n> рабочие подходы и оценки, сверх плана и пропущенные, объём, вес, части тела" to ws.toText(),
-            "## сон и восстановление за $BRIEF_HEALTH_DAYS дн.\n> ночь дня — сон, закончившийся этим утром; фазы — только тренд нынешнего браслета; " +
-                "пульса покоя и HRV может не быть; дольше — gym health days --days 60" to (health?.toText(lines = BRIEF_HEALTH_LINES) ?: "сервер не отдал данные сна"),
-            "## тренировки: последняя и неразобранные\n> не разобрана — нет записи журнала с её --workout; шапка — день, длительность, вес, итоги, замеры, " +
-                "комментарий владельца; блок — минуты и темп прохода; строка — факт, цель, было" to buildList {
-                workouts.firstOrNull()?.let { add(workout(it)) }
-                unreviewed.take(BRIEF_UNREVIEWED).forEach { add(workout(it)) }
-                unreviewed.drop(BRIEF_UNREVIEWED).takeIf { it.isNotEmpty() }?.let { rest ->
-                    add("ещё не разобраны: " + rest.joinToString(", ") { "${it.date?.dmy()} ${it.id}" })
-                }
-            }.joinToString("\n\n"),
-            // Журнал — уже выше целиком: в истории не повторять
-            "## история упражнений программы за $days дн.\n> тренировки окна целиком, раньше — лучшая за месяц; старше окна — gym history <id> --since <день>, " +
-                "журнал — gym journal list --from <день>" to history.map { it.copy(journal = emptyList()) }.toText(),
-        )
-        echo(sections.joinToString("\n\n") { (title, body) -> "$title\n${body.ifEmpty { "—" }}" })
-    }
+    override suspend fun exec() = echo(api.source().briefText(today(), days, weeks))
 }

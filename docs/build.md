@@ -21,9 +21,10 @@
   BuildKit без отдельного образа, чтобы тестовые сборки не заполняли SSD. `server:test`
   там не идёт (нужен Docker в Docker): серверные тесты гоняй локально перед пушем. Коммит без
   файлов из `COPY` в `Dockerfile` (доки, `docs/`) берёт сборку и тесты из кэша слоёв.
-  Исключение — `.agents/skills/gym/SKILL.md`: он включён через `.dockerignore` и копируется только
-  в стадию `test`, потому что CLI-тест проверяет JSON-пример плана из skill. Правка примера
-  должна перезапускать этот тест и в Docker.
+  Исключение — skill `gym` (`SKILL.md`, `body.md`, `catalog.md`): он открыт в `.dockerignore` и
+  копируется в стадию `build`, потому что сервер отдаёт его агентам через MCP (ADR 0020), а CLI-тест
+  сверяет пример плана. Правка skill пересобирает образ; новый файл методики добавь в
+  `.dockerignore`, `server/build.gradle.kts` и темы `guide`.
 - У `app` Android-таргет (`com.android.kotlin.multiplatform.library`), а в Docker-сборке SDK нет, и
   это нормально: AGP настраивает модуль без SDK, падает только Android-задача. Серверу и
   `server:appDist` нужен лишь wasm.
