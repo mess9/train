@@ -55,6 +55,7 @@ import train.core.Rebuild
 import train.core.Refitting
 import train.core.Session
 import train.core.WorkoutLayout
+import train.core.beyond
 import train.core.dumbbellNeeds
 import train.core.kg
 import train.core.moments
@@ -62,6 +63,8 @@ import train.core.nextUnfinished
 import train.core.plateName
 import train.core.roundWeight
 import train.core.schedule
+import train.core.sideText
+import train.core.stackText
 import train.core.weight
 
 // Подсказки сборок в плане и на тренировке (ADR 0017): что собрать в начале и что переставить
@@ -141,15 +144,6 @@ fun AppState.openBuilder(preset: BuilderPreset? = null) {
 
 private fun Gear.empty(handle: Int) = Dumbbell(handle, List(plates.size) { 0 })
 
-/** Блины стороны через «+»: «2,5 + 2 + 1,25 металл». */
-private fun Gear.sidePlus(side: List<Int>): String =
-    side.withIndex().filter { it.value > 0 }.sortedByDescending { plates[it.index].weight }
-        .flatMap { (i, k) -> List(k) { plateName(i) } }.joinToString(" + ")
-
-/** Чего нет в [b] против [a], на сторону. */
-private fun minusSide(a: Dumbbell?, b: Dumbbell?, n: Int) =
-    List(n) { ((a?.side?.get(it) ?: 0) - (b?.side?.get(it) ?: 0)).coerceAtLeast(0) }
-
 /** П1: карточка «Сборка» в плане — что собрать в начале и перестановки «было → стало». */
 @Composable
 fun AssemblyCard(app: AppState, run: GearRun, titles: List<String>, tints: List<Tint>) {
@@ -174,7 +168,7 @@ fun AssemblyCard(app: AppState, run: GearRun, titles: List<String>, tints: List<
                             Txt(g.handles[d.handle].name, T.small, maxLines = 2)
                         }
                     }
-                    Txt(g.sidePlus(d.side).ifEmpty { "без блинов" } + if (d.side.any { it > 0 }) " на сторону" else "", ts(13.sp, C.Soft))
+                    Txt(g.sideText(d, " + "), ts(13.sp, C.Soft))
                     Arrows(blocks, titles, tints)
                 }
             }
@@ -287,10 +281,10 @@ private fun Swap(g: Gear, c: Rebuild, height: Dp) {
 
 @Composable
 private fun DiffLines(g: Gear, from: Dumbbell?, to: Dumbbell?, size: TextUnit) {
-    val off = minusSide(from, to, g.plates.size)
-    val on = minusSide(to, from, g.plates.size)
-    if (off.any { it > 0 }) Txt("Снять с каждой стороны: " + g.sidePlus(off), ts(size, C.Danger, FontWeight.Medium))
-    if (on.any { it > 0 }) Txt("Надеть на каждую сторону: " + g.sidePlus(on), ts(size, C.Lime, FontWeight.Medium))
+    val off = g.beyond(from, to)
+    val on = g.beyond(to, from)
+    if (off.isNotEmpty()) Txt("Снять с каждой стороны: " + g.stackText(off, " + "), ts(size, C.Danger, FontWeight.Medium))
+    if (on.isNotEmpty()) Txt("Надеть на каждую сторону: " + g.stackText(on, " + "), ts(size, C.Lime, FontWeight.Medium))
 }
 
 /** Что собрать перед подходом, коротко: «18 → 29 кг», «2× 18 → 9 кг», «груз 6 кг». */
@@ -366,10 +360,10 @@ internal fun RefitCard(g: Gear, r: Refitting) {
             changed.groupingBy { it }.eachCount().forEach { (f, n) ->
                 Txt("Сейчас на грифе: " + (f.from?.let { "${kg(roundWeight(g.weight(it)))} кг" } ?: "пусто") + if (n > 1) " · на обоих" else "", T.meta)
                 Txt("С каждой стороны:", T.meta)
-                val off = minusSide(f.from, f.to, g.plates.size)
-                val on = minusSide(f.to, f.from, g.plates.size)
-                if (off.any { it > 0 }) SidePlates(g, off, "Снять", "Снять с каждой стороны", C.Danger)
-                if (on.any { it > 0 }) SidePlates(g, on, "Надеть", "Надеть на каждую сторону", C.Lime)
+                val off = g.beyond(f.from, f.to)
+                val on = g.beyond(f.to, f.from)
+                if (off.isNotEmpty()) SidePlates(g, off, "Снять", "Снять с каждой стороны", C.Danger)
+                if (on.isNotEmpty()) SidePlates(g, on, "Надеть", "Надеть на каждую сторону", C.Lime)
             }
             r.sources.forEach { s ->
                 val what = s.plates.withIndex().filter { it.value > 0 }.joinToString(", ") { (i, k) -> "${g.plateName(i)} ×$k" }

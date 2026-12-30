@@ -42,6 +42,8 @@ import train.core.Dumbbell
 import train.core.Gear
 import train.core.Handle
 import train.core.builds
+import train.core.sharedRoot
+import train.core.stack
 import train.core.weight
 
 // Рисунок гантели: гриф, блины и замки по размерам эквипа
@@ -60,19 +62,19 @@ private class PlateAt(val type: Int, slot: State<Float>, shown: State<Float>, va
 
 /**
  * Схема гантели: гриф, блины одной толщины, диаметр — по корню из веса (площадь блина растёт с
- * весом), тяжёлые у центра, лёгкие к краям, на конце замок: у быстрого грифа ([Handle.quick])
- * гайка Вейдера, у долгого — барашек. Новый вес — блины навешиваются и
+ * весом), в том порядке, как их надели ([Dumbbell.stack]), на конце замок: у быстрого грифа
+ * ([Handle.quick]) гайка Вейдера, у долгого — барашек. Новый вес — блины навешиваются и
  * снимаются до затяжки замков. Масштаб общий для всех грифов эквипа: короткий гриф и выглядит короче.
  * Гриф по [Handle.material]: сталь с насечкой или рельефный пластик; к муфтам — скругление.
- * С [against] блины, которых в той сборке нет, подсвечены цветом [mark]: на «стало» лаймом —
- * надеть, на «было» красным — снять.
+ * С [against] блины снаружи общего с той сборкой корня обведены цветом [mark]: на «стало» лаймом —
+ * надеть, на «было» красным — снять. Сам блин цвет не меняет: по нему видно, сталь это или пластик.
  */
 @Composable
 internal fun DumbbellArt(gear: Gear, d: Dumbbell, modifier: Modifier, against: Dumbbell? = null, mark: Color = C.Lime, interactive: Boolean = false) {
-    val order = d.side.withIndex().filter { it.value > 0 }
-        .sortedByDescending { gear.plates[it.index].weight }
-        .flatMap { (t, k) -> List(k) { PlateKey(t, it) } }
+    val nth = IntArray(gear.plates.size)
+    val order = gear.stack(d).map { PlateKey(it, nth[it]++) }
     val keys = remember(gear) { gear.plates.indices.flatMap { t -> List(gear.plates[t].count / 2) { PlateKey(t, it) } } }
+    val root = if (against == null) Int.MAX_VALUE else gear.sharedRoot(d, against)
     // Больше всего блинов на сторону на этом грифе — под столько делится место
     val most = remember(gear, d.handle) { gear.builds(d.handle).maxOf { it.plates }.coerceAtLeast(1) }
     val moving = interactive && !reducedMotion()
@@ -85,7 +87,7 @@ internal fun DumbbellArt(gear: Gear, d: Dumbbell, modifier: Modifier, against: D
             if (slot >= 0) last[0] = slot
             val shown = animateFloatAsState(if (slot >= 0) 1f else 0f, swap)
             val at = animateFloatAsState(last[0].toFloat(), swap)
-            PlateAt(k.type, at, shown, against != null && k.nth >= against.side[k.type])
+            PlateAt(k.type, at, shown, last[0] >= root)
         }
     }
     val hd = gear.handles[d.handle]
@@ -212,7 +214,7 @@ internal fun DumbbellArt(gear: Gear, d: Dumbbell, modifier: Modifier, against: D
         if (t >= 11.dp.toPx()) visible.forEach { p ->
             if (p.shown <= 0.5f) return@forEach
             val text = labels[p.type]
-            val ink = if (p.hot || gear.plates[p.type].material.metal()) Color(0xE6101214) else Color(0xE6DDE2E7)
+            val ink = if (gear.plates[p.type].material.metal()) Color(0xE6101214) else Color(0xE6DDE2E7)
             for (dir in listOf(-1f, 1f)) {
                 val c = Offset(center.x + dir * (plateX(p) + 0.5f * t), cy)
                 rotate(-90f, c) { drawText(text, ink, Offset(c.x - text.size.width / 2f, c.y - text.size.height / 2f), alpha = p.shown) }
@@ -226,7 +228,7 @@ internal val chromeStops = listOf(0f to 0xFF5A6169, 0.07f to 0xFFB9C0C7, 0.24f t
 
 /**
  * Блин с ребра: цилиндр со снятыми фасками и двумя проточками. Металлический — светлая сталь,
- * пластиковый — чёрный чугун. [hot] — блин, который снимают или надевают.
+ * пластиковый — чёрный чугун. [hot] — обвести: блин снимают или надевают.
  */
 private fun DrawScope.disc(o: Offset, s: Size, metal: Boolean, shown: Float, hot: Color?) {
     val c = minOf(s.width * 0.22f, 4.dp.toPx())
@@ -236,7 +238,7 @@ private fun DrawScope.disc(o: Offset, s: Size, metal: Boolean, shown: Float, hot
         moveTo(o.x + c, o.y); lineTo(r - c, o.y); lineTo(r, o.y + c); lineTo(r, b - c)
         lineTo(r - c, b); lineTo(o.x + c, b); lineTo(o.x, b - c); lineTo(o.x, o.y + c); close()
     }
-    val stops = (if (metal) chromeStops else ironStops).map { (at, color) -> at to if (hot == null) color else lerp(color, hot, 0.6f) }
+    val stops = if (metal) chromeStops else ironStops
     drawPath(body, Brush.verticalGradient(*stops.toTypedArray(), startY = o.y, endY = b), alpha = shown)
     // Торцы уходят в тень, грань к рукояти ловит свет
     drawPath(
@@ -251,7 +253,11 @@ private fun DrawScope.disc(o: Offset, s: Size, metal: Boolean, shown: Float, hot
         drawLine(C.Shade, Offset(x, o.y + c), Offset(x, b - c), 1.dp.toPx(), alpha = shown)
         drawLine(Color(0x2EFFFFFF), Offset(x + 1.dp.toPx(), o.y + c), Offset(x + 1.dp.toPx(), b - c), 0.6.dp.toPx(), alpha = shown)
     }
-    drawPath(body, hot ?: Color(0xFF07080A), style = Stroke((if (hot == null) 0.8 else 1.5).dp.toPx()), alpha = shown)
+    // Тёмная кромка под цветной: на светлой стали лайм без неё теряется. На мелкой схеме обод тоньше,
+    // чтобы между краями остался сам блин
+    val ring = minOf(2.5.dp.toPx(), s.width * 0.2f)
+    drawPath(body, Color(0xFF07080A), style = Stroke(if (hot == null) 0.8.dp.toPx() else ring * 1.6f), alpha = shown)
+    if (hot != null) drawPath(body, hot, style = Stroke(ring), alpha = shown)
 }
 
 /** Полированная сталь: тёмные края, яркий блик чуть выше оси. */

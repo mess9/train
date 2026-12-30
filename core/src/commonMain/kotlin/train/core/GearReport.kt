@@ -7,7 +7,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class BuildOut(val handle: String, val weight: Double, val exact: Double, val side: String)
 
-private fun Gear.out(d: Dumbbell) = BuildOut(handles[d.handle].name, roundWeight(weight(d)), weight(d), sideText(d.side))
+private fun Gear.out(d: Dumbbell) = BuildOut(handles[d.handle].name, roundWeight(weight(d)), weight(d), stackText(stack(d)))
 
 /** Ответ и его текст. */
 class Report<T>(val out: T, val text: String)
@@ -18,7 +18,7 @@ fun Gear.weightsReport(): Report<List<BuildOut>> = Report(
     present.joinToString("\n\n") { h ->
         val hd = handles[h]
         "${hd.name} ×${hd.count}, блины меняются ${if (hd.quick) "быстро" else "долго"}:\n" +
-            weights(h).joinToString("\n") { (w, d) -> "  ${kg(w)} — ${kg(weight(d))}: ${sideText(d.side)}" }
+            weights(h).joinToString("\n") { (w, d) -> "  ${kg(w)} — ${kg(weight(d))}: ${stackText(stack(d))}" }
     },
 )
 
@@ -68,6 +68,8 @@ data class GearPlanOut(
     val quickChanges: Int,
     val packChanges: Int,
     val missing: List<String>,
+    /** Сколько блинов снять и надеть после начала, вместе с внешними ради корневых. */
+    val plateMoves: Int = 0,
 )
 
 /** Гантели и груз по ходу плана: что собрать в начале и что переставлять; [exercises] — все упражнения плана. */
@@ -77,11 +79,12 @@ fun Gear.planReport(body: PlanBody, exercises: List<Exercise>, rules: Coach): Re
     val res = GearPlanOut(
         equipmentSteps(gp), gp.slowChanges, gp.quickChanges, gp.packChanges,
         gp.missing.map { n -> n.at + ": " + (n.weights.map { kg(it) } + listOfNotNull(n.load?.let { "груз ${kg(it)}" })).joinToString(" + ") },
+        gp.plateMoves,
     )
     val text = buildList {
         if (res.steps.isEmpty()) add("гантели и груз в плане не нужны")
         res.steps.forEach { add("${it.at} → ${it.setup}") }
-        add("перестановок: долгих ${res.slowChanges}, быстрых ${res.quickChanges}, груза ${res.packChanges}")
+        add("перестановок: долгих ${res.slowChanges}, быстрых ${res.quickChanges}, груза ${res.packChanges}; снять и надеть блинов: ${res.plateMoves}")
         if (res.slowChanges > rules.slowChanges) add("долгих перестановок больше ${rules.slowChanges} — поменяй веса или порядок")
         res.missing.forEach { add("не собрать: $it") }
     }.joinToString("\n")

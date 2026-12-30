@@ -52,6 +52,7 @@ import train.core.present
 import train.core.refit
 import train.core.roundWeight
 import train.core.setup
+import train.core.stack
 import train.core.weight
 import train.core.weights
 
@@ -130,12 +131,14 @@ fun DumbbellScreen(app: AppState) {
         val li = loads.indices.minBy { abs(loads[it] - if (onlyLoad && load == 0.0) 5.0 else load) }
         val wl = loads[li].takeIf { it > 0 }
         val pickLoad = { k: Int -> if (k in loads.indices && k != li) { haptic(Haptic.Tick); load = loads[k] } }
-        val got = remember(gear, h, w, two, wl) { gear.setup(targets, wl, List(targets.size) { h }) }
+        // Идёт тренировка — из сборок одного веса та, где меньше снимать с того, что уже на грифах
+        val rig = preset?.now?.rig.orEmpty()
+        val got = remember(gear, h, w, two, wl, rig) { gear.setup(targets, wl, List(targets.size) { h }, rig) }
         // Сборка из плана — пока выбор тот же, что в плане
         val exact = preset?.dumbbells?.takeIf {
             it.size == targets.size && preset.handle == h && preset.weight == w && (preset.load ?: 0.0) == load
                 && it.all { d -> d.handle == h && roundWeight(gear.weight(d)) == w }
-                && (!two || it.distinct().size == 1)
+                && (!two || it.distinctBy { d -> d.set }.size == 1)
         }
         // Старую неодинаковую предустановку тоже пересчитываем по правилу симметричной пары.
         val built = (exact ?: got?.dumbbells?.map { it.second }
@@ -145,17 +148,19 @@ fun DumbbellScreen(app: AppState) {
         val shownPack = remember(gear, built, wl) { wl?.let { gear.packRemaining(it, built) } }
 
         val refit = remember(gear, built) { preset?.now?.let { gear.refit(it.rig, it.pack, built) } }
+        // Порядок блинов — каким он выйдет поверх того, что на грифах можно не снимать
+        val shown = refit?.refits?.map { it.to } ?: built
 
         if (w != null) {
             Gap(16.dp)
             Column(Modifier.fillMaxWidth().steelSlab().padding(horizontal = 10.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                built.forEachIndexed { n, d ->
+                shown.forEachIndexed { n, d ->
                     key(n) { DumbbellArt(gear, d, Modifier.fillMaxWidth().height(if (two) 112.dp else 158.dp), against = refit?.refits?.getOrNull(n)?.from, interactive = true) }
                 }
             }
             WeightPick(ws, i, if (two) " кг ×2" else " кг", built.firstOrNull()?.let { gear.weight(it) }, "Легче", "Тяжелее", "Вес гантели", pick)
             // Есть что переставить — карточка ниже скажет, что снять и надеть; весь набор уже на рисунке
-            if (refit == null || refit.refits.all { it.from == it.to }) built.distinct().forEach { SidePlates(gear, it.side, "На каждую сторону", modifier = Modifier.padding(top = 10.dp).fillMaxWidth().wrapContentWidth()) }
+            if (refit == null || refit.refits.all { it.from == it.to }) shown.distinct().forEach { SidePlates(gear, gear.stack(it), "На каждую сторону", modifier = Modifier.padding(top = 10.dp).fillMaxWidth().wrapContentWidth()) }
             refit?.let { RefitCard(gear, it) }
         }
 

@@ -22,7 +22,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextLayoutResult
@@ -38,7 +37,7 @@ import train.core.Dumbbell
 import train.core.Gear
 import train.core.Pack
 import train.core.kg
-import train.core.sideText
+import train.core.stackText
 
 // Блины плашмя, с надписью на каждом: груз, который набирают поштучно, и что навесить на сторону
 
@@ -61,26 +60,35 @@ private fun PlateFaces(gear: Gear, type: Int, count: Int, biggest: Dp, hot: Colo
     }
 }
 
-/** Блин анфас: сталь или чёрный чугун, как на гантели; углубление, посадочное отверстие, надпись. */
+/** Блин анфас: сталь или чёрный чугун, как на гантели; углубление, посадочное отверстие, надпись. [hot] — цвет обода. */
 private fun DrawScope.face(c: Offset, r: Float, metal: Boolean, hot: Color?, text: TextLayoutResult?) {
-    val stops = (if (metal) chromeStops else ironStops).map { (at, color) -> at to if (hot == null) color else lerp(color, hot, 0.6f) }
+    val stops = if (metal) chromeStops else ironStops
     val brush = Brush.verticalGradient(*stops.toTypedArray(), startY = c.y - r * 1.1f, endY = c.y + r * 1.6f)
     drawCircle(brush, r, c)
     // Из-под переднего виден только край: проточка на нём читалась бы как ещё один блин
-    if (text == null) return drawCircle(hot ?: Color(0xFF07080A), r - 0.6.dp.toPx(), c, style = Stroke(1.2.dp.toPx()))
+    if (text == null) return rim(c, r, hot)
     // Тарелка: обод выше середины
-    drawCircle(if (metal || hot != null) Color(0x33FFFFFF) else Color(0x26000000), r * 0.84f, c)
+    drawCircle(if (metal) Color(0x33FFFFFF) else Color(0x26000000), r * 0.84f, c)
     drawCircle(C.Shade, r * 0.84f, c, style = Stroke(1.dp.toPx()))
     drawCircle(Color(0x2EFFFFFF), r * 0.84f - 1.dp.toPx(), c, style = Stroke(0.7.dp.toPx()))
-    drawCircle(hot ?: Color(0xFF07080A), r - 0.6.dp.toPx(), c, style = Stroke(1.2.dp.toPx()))
+    rim(c, r, hot)
     val hole = r * 0.15f
     val at = c + Offset(0f, r * 0.36f)
     drawCircle(Color(0xFF07080A), hole, at)
     drawCircle(Color(0x40FFFFFF), hole, at, style = Stroke(0.8.dp.toPx()))
     drawText(
-        text, if (metal || hot != null) Color(0xF0101214) else C.Text,
+        text, if (metal) Color(0xF0101214) else C.Text,
         Offset(c.x - text.size.width / 2f, c.y - r * 0.2f - text.size.height / 2f),
     )
+}
+
+/** Край блина; [hot] — цветной обод, под ним тёмный: на светлой стали лайм без него теряется. */
+private fun DrawScope.rim(c: Offset, r: Float, hot: Color?) {
+    val w = (if (hot == null) 1.2 else 4.0).dp.toPx()
+    drawCircle(Color(0xFF07080A), r - w / 2, c, style = Stroke(w))
+    if (hot == null) return
+    val ring = 2.8.dp.toPx()
+    drawCircle(hot, r - ring / 2, c, style = Stroke(ring))
 }
 
 /**
@@ -163,20 +171,19 @@ private fun Loose(weight: String, bottle: Boolean, count: Int, height: Dp) {
 }
 
 /**
- * Блины одной стороны по порядку от рукояти; [hot] — снять или надеть, цветом подсветки на гантели.
+ * Блины одной стороны [stack] — виды по порядку от рукояти; [hot] — снять или надеть, цветом подсветки на гантели.
  * [title] — подпись рядом, [label] — целиком, для диктора и тестов.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun SidePlates(gear: Gear, side: List<Int>, title: String, label: String = title, hot: Color? = null, modifier: Modifier = Modifier) {
-    val order = side.withIndex().filter { it.value > 0 }.sortedByDescending { gear.plates[it.index].weight }.flatMap { (t, k) -> List(k) { t } }
+internal fun SidePlates(gear: Gear, stack: List<Int>, title: String, label: String = title, hot: Color? = null, modifier: Modifier = Modifier) {
     Row(
-        modifier.clearAndSetSemantics { contentDescription = "$label: ${gear.sideText(side)}" },
+        modifier.clearAndSetSemantics { contentDescription = "$label: ${gear.stackText(stack)}" },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Txt(if (order.isEmpty()) "Без блинов" else title, if (hot == null) T.meta else ts(16.sp, hot, FontWeight.SemiBold), if (hot == null) Modifier.widthIn(max = 86.dp) else Modifier.width(64.dp))
+        Txt(if (stack.isEmpty()) "Без блинов" else title, if (hot == null) T.meta else ts(16.sp, hot, FontWeight.SemiBold), if (hot == null) Modifier.widthIn(max = 86.dp) else Modifier.width(64.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-            order.forEach { PlateFaces(gear, it, 1, 48.dp, hot) }
+            stack.forEach { PlateFaces(gear, it, 1, 48.dp, hot) }
         }
     }
 }
